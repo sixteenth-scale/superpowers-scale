@@ -245,9 +245,17 @@ async function run(){S.patterned=false;
   if(!photoOnly){window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
   const allV=new Float32Array(sources.reduce((s,x)=>s+x.m.v.length,0));{let o=0;sources.forEach(x=>{allV.set(x.m.v,o);o+=x.m.v.length;});}
   al=await C.alignSource(allV,figPts,tick);
+  /* a model that was squashed or stretched after the colored copy was made (a logo flattened to 2.5 mm, say) does not
+     line up with one size: compare the extents along each axis and stretch the colored copy to match where it differs */
+  {const av=C.xf(al.M,allV);const bb=P=>{let b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];for(let i=0;i<P.length;i+=3){for(let k=0;k<3;k++){if(P[i+k]<b[k])b[k]=P[i+k];if(P[i+k]>b[3+k])b[3+k]=P[i+k];}}return b;};
+    const a=bb(av),f=bb(figPts.p);const sc=[0,1,2].map(k=>(f[3+k]-f[k])/Math.max(1e-6,a[3+k]-a[k]));
+    log(`extents: colored copy vs model ×${sc.map(x=>x.toFixed(2)).join(" / ")}`);if(sc.some(x=>Math.abs(x-1)>0.08)&&sc.every(x=>x>0.08&&x<12)){const c=[0,1,2].map(k=>(f[k]+f[3+k])/2),ca=[0,1,2].map(k=>(a[k]+a[3+k])/2);
+      const M2=[sc[0],0,0,0,0,sc[1],0,0,0,0,sc[2],0,c[0]-ca[0]*sc[0],c[1]-ca[1]*sc[1],c[2]-ca[2]*sc[2],1];al.M=C.mul4(M2,al.M);
+      log(`The colored copy is stretched ×${sc.map(x=>x.toFixed(2)).join(" / ")} along x / y / z to match your model's proportions.`);}}
+  (window._spcDbg=window._spcDbg||{}).align={M:Array.from(al.M),err:al.err,diag:al.diag};
   if(al.err>0.03*al.diag)log(`Lined up, but the fit is loose (${al.err.toFixed(2)} mm average). Check the result.`);
   logS("Sampling colors…");await tick();
-  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));S.alM=al.M;S.colSources=sources;}
+  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;}
   /* 3. pieces */
   let G=null;
   if(parted){G=C.grid(figPts.p,al.diag/80);
@@ -381,8 +389,13 @@ async function run(){S.patterned=false;
   /* specks of color under 0.1% of the model go to the nearest-colored region */
   {const tot=W.reduce((a,b)=>a+b,0),ar=new Map();for(let i=0;i<S.nFaces;i++)if(lab[i]>=0)ar.set(lab[i],(ar.get(lab[i])||0)+S.area[i]);
     const big=[...ar.keys()].filter(x=>ar.get(x)>=tot*0.001),to=new Map();
+    /* a colored speck stays with its own hue: a dark red fleck goes to the red, never to a navy that is nearer in Lab */
+    const hueOf=l=>Math.atan2(l[2],l[1])*180/Math.PI,chr=l=>Math.hypot(l[1],l[2]);
     for(const [x,a] of ar)if(a<tot*0.001&&big.length){const l=C.lab(...regs[x].rgb);let b=big[0],bd=Infinity;
-      for(const y of big){const d=C.dE(l,C.lab(...regs[y].rgb));if(d<bd){bd=d;b=y;}}to.set(x,b);}
+      for(const y of big){const m=C.lab(...regs[y].rgb);let d=C.dE(l,m);
+        if(chr(l)>=12&&chr(m)>=12){let dh=Math.abs(hueOf(l)-hueOf(m));if(dh>180)dh=360-dh;if(dh>40)d+=100;}
+        else if(chr(l)>=12&&chr(m)<12)d+=50;
+        if(d<bd){bd=d;b=y;}}to.set(x,b);}
     if(to.size)for(let i=0;i<S.nFaces;i++)if(to.has(lab[i]))lab[i]=to.get(lab[i]);}
   const ids=[...new Set(lab)].filter(x=>x>=0);const remap=new Map(ids.map((x,i)=>[x,i]));remap.set(-1,-1);
   S.label=Int32Array.from(lab,x=>remap.get(x));
@@ -2367,6 +2380,7 @@ function shadeOf(A,B){const a=C.lab(...A.rgb),b=C.lab(...B.rgb),ca=Math.hypot(a[
   const [big,small,lb,ls]=A.area>=B.area?[A,B,a[0],b[0]]:[B,A,b[0],a[0]];
   const cs=A.area>=B.area?cb:ca,cbig=A.area>=B.area?ca:cb;
   return dh<14&&small.area<0.35*big.area&&ls<lb-10 /* only a darker, smaller twin: a shadow */
+    ||dh<32&&small.area<0.35*big.area&&ls<lb-25&&cs>=12 /* a deep shadow: its hue drifts in Lab as it darkens (a red's shadow reads brown-red) */
     ||dh<8&&small.area<0.1*big.area&&cs<cbig-20&&ls<=lb+3; /* or a washed-out, much smaller one of the same hue: a textured model's shading */}
 /* a jointed piece and the rigid piece it stands in for are the same sculpt: the jointed one takes the rigid
    one's paint wherever their surfaces coincide, so a hip cap or a stripe lands the same on both */
@@ -3069,7 +3083,9 @@ function markContacts(active,regM,hid,fz0,fz1){
   geo.forEach(g=>{g.b=box(g);g.G=null;});
   const near=1.2,dup=samePlace(geo);let nc=0,ng=0;
   for(const A of geo){const o=S.offs[A.pi];
-    for(let t=0;t<A.n;t++)if(A.fn[t*3+2]<-0.8&&A.c[t*3+2]<fz0+0.025*(fz1-fz0)){hid[o+t]=1;gnd[o+t]=1;ng++;}
+    {let ga=0,ta=0;const mk=[];for(let t=0;t<A.n;t++){ta+=S.area[o+t];if(A.fn[t*3+2]<-0.8&&A.c[t*3+2]<fz0+0.025*(fz1-fz0)){mk.push(t);ga+=S.area[o+t];}}
+      /* a sole on the floor is hidden; a piece lying on its back (a flat logo, a plate) shows that side when picked up, so it keeps its own colors */
+      if(ga<=0.2*ta)for(const t of mk){hid[o+t]=1;gnd[o+t]=1;ng++;}}
     /* touching, or covered: looking straight out from the face, another piece is right there facing back */
     const reach=3;
     for(const B of geo){const self=B===A;if(dup.has(A.pi+"|"+B.pi))continue;
@@ -3151,8 +3167,11 @@ async function photoPalette(files){
     if(C.dE(a,b)<(a[0]<35&&b[0]<35?6:10))return true; /* among darks a small step (black to brown) is a different paint */
     const [big,small,lb,ls]=A.area>=B.area?[A,B,a,b]:[B,A,b,a],cB=Math.hypot(lb[1],lb[2]),cS=Math.hypot(ls[1],ls[2]);
     {let dh0=Math.abs(Math.atan2(lb[2],lb[1])-Math.atan2(ls[2],ls[1]))*180/Math.PI;if(dh0>180)dh0=360-dh0;if(dh0<12&&cS>25&&cB>25&&Math.min(cS,cB)>0.75*Math.max(cS,cB)&&Math.abs(ls[0]-lb[0])<30)return true;} /* the same paint lit and shaded */
-    if(small.area>0.5*big.area||cB<20)return false;
+    if(small.area>0.5*big.area)return false;
     let dh=Math.abs(Math.atan2(lb[2],lb[1])-Math.atan2(ls[2],ls[1]))*180/Math.PI;if(dh>180)dh=360-dh;
+    /* a very dark paint and its lit side (navy under a light): a dark's hue drifts in Lab, so the hue band is wider */
+    if(dh<25&&cS>=10&&cB>=10&&Math.min(lb[0],ls[0])<20&&Math.max(lb[0],ls[0])<55)return true;
+    if(cB<20)return false;
     if(dh<14&&ls[0]<lb[0]-8&&cS>0.62*cB)return true;          /* shadow: darker, still as colored */
     if(dh<10&&ls[0]>lb[0]+8&&cS<cB&&cS>0.6*cB)return true;   /* shine: lighter, still as colored */
     return false;};

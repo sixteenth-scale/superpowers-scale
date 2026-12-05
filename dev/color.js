@@ -372,7 +372,7 @@ function grid(pts,cell){ /* dense CSR grid: cell lookups are array reads */
     const c=(z*ny+y)*nx+x;cid[i]=c;cnt[c+1]++;}
   for(let c=0;c<nc;c++)cnt[c+1]+=cnt[c];
   const fill=cnt.slice(0,nc), idx=new Int32Array(n);for(let i=0;i<n;i++)idx[fill[cid[i]]++]=i;
-  function near(x,y,z,maxR=6){
+  function near(x,y,z,maxR=6,ok){
     const cx=Math.floor((x-lo[0])/cell),cy=Math.floor((y-lo[1])/cell),cz=Math.floor((z-lo[2])/cell);
     let best=-1,bd=Infinity;
     for(let r=0;r<=maxR;r++){
@@ -380,7 +380,7 @@ function grid(pts,cell){ /* dense CSR grid: cell lookups are array reads */
       for(let k=Math.max(0,z0);k<=Math.min(nz-1,z1);k++)for(let j=Math.max(0,y0);j<=Math.min(ny-1,y1);j++){
         const edge=(k===z0||k===z1||j===y0||j===y1), step=edge?1:(x1-x0);
         for(let i=x0;i<=x1;i+=step||1){if(i<0||i>=nx)continue;const c=(k*ny+j)*nx+i;
-          for(let q=cnt[c];q<cnt[c+1];q++){const p=idx[q],dx=pts[p*3]-x,dy=pts[p*3+1]-y,dz=pts[p*3+2]-z,d=dx*dx+dy*dy+dz*dz;if(d<bd){bd=d;best=p;}}}}
+          for(let q=cnt[c];q<cnt[c+1];q++){const p=idx[q],dx=pts[p*3]-x,dy=pts[p*3+1]-y,dz=pts[p*3+2]-z,d=dx*dx+dy*dy+dz*dz;if(d<bd&&(!ok||ok(p))){bd=d;best=p;}}}}
       if(best>=0&&Math.sqrt(bd)<=r*cell)break;}
     return [best,Math.sqrt(bd)];}
   return {near};
@@ -449,18 +449,25 @@ async function alignSource(srcV,tgt,tick){ /* Meshy may rescale and re-axis. ret
   const tb=bboxOf(tgt.p),diag=Math.hypot(tb.hi[0]-tb.lo[0],tb.hi[1]-tb.lo[1],tb.hi[2]-tb.lo[2]);
   const G=grid(tgt.p,diag/60);
   const P=[];const step=Math.max(1,Math.floor(srcV.length/3/600));for(let i=0;i<srcV.length/3;i+=step)P.push([srcV[i*3],srcV[i*3+1],srcV[i*3+2]]);
-  let best={err:Infinity};
+  const cands=[];
   for(const R of rot24()){
     const rv=P.map(p=>ap(R,...p)), b={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
     rv.forEach(p=>{for(let k=0;k<3;k++){if(p[k]<b.lo[k])b.lo[k]=p[k];if(p[k]>b.hi[k])b.hi[k]=p[k];}});
     const s=diag/Math.hypot(b.hi[0]-b.lo[0],b.hi[1]-b.lo[1],b.hi[2]-b.lo[2]);
-    const t=[0,1,2].map(k=>(tb.lo[k]+tb.hi[k])/2-s*(b.lo[k]+b.hi[k])/2);
-    let M=R.map((x,i)=>i<12?x*s:x);M[12]=t[0];M[13]=t[1];M[14]=t[2];
-    const r=icp(P,G,tgt.p,M,0,false); if(r.err<best.err)best={err:r.err,M};
+    /* a copy squashed or stretched along one axis (a logo flattened to 2.5 mm after it was colored) gets its own
+       scale per axis; the usual case, equal proportions, keeps one scale */
+    const sk=[0,1,2].map(k=>(tb.hi[k]-tb.lo[k])/Math.max(1e-6,b.hi[k]-b.lo[k]));
+    const ratio=Math.max(...sk)/Math.min(...sk);const sc=ratio>1.15?sk:[s,s,s];
+    const t=[0,1,2].map(k=>(tb.lo[k]+tb.hi[k])/2-sc[k]*(b.lo[k]+b.hi[k])/2);
+    let M=R.slice();for(let c=0;c<3;c++)for(let rr=0;rr<3;rr++)M[c*4+rr]=R[c*4+rr]*sc[rr];M[12]=t[0];M[13]=t[1];M[14]=t[2];
+    const r=icp(P,G,tgt.p,M,0,false); cands.push({err:r.err,M});
     await tick();
   }
-  const r=icp(P,G,tgt.p,best.M,30,true);
-  return {M:r.err<best.err?r.M:best.M,err:Math.min(r.err,best.err),diag};
+  cands.sort((a,b)=>a.err-b.err);let best=cands[0];
+  /* refine the best few starts, not just one: a flat or symmetric model has near-tied starts and only the refinement
+     tells the right side from the flipped one */
+  for(const c of cands.slice(0,4)){const r=icp(P,G,tgt.p,c.M,30,true);if(r.err<best.err)best={err:r.err,M:r.M};await tick();}
+  return {M:best.M,err:best.err,diag};
 }
 async function registerPart(part,fig,G,tick0,cell,accept,fine){ /* find where a cut piece sits on the figure; fine: a denser cloud {p,G} for the last pass */
   let last=Date.now(); const tick=async()=>{if(Date.now()-last>40){await tick0();last=Date.now();}};
@@ -524,7 +531,10 @@ async function transferColors(part,cloud,Mextra,tick0){
   for(let t=0;t<n;t++){if(tick0&&(t&4095)===0&&Date.now()-last>40){await tick0();last=Date.now();}
     const a=f[t*3]*3,b=f[t*3+1]*3,c=f[t*3+2]*3;let r=0,g=0,bl=0,k=0;
     for(const [u,w] of B){const z=1-u-w,x=z*v[a]+u*v[b]+w*v[c],y=z*v[a+1]+u*v[b+1]+w*v[c+1],zz=z*v[a+2]+u*v[b+2]+w*v[c+2];
-      let [j,d]=cloud.G.near(x,y,zz,4); if(j<0)[j,d]=cloud.G.near(x,y,zz,40); if(j<0){d=1e9;continue;}
+      /* the nearest colored point that faces the same way as this face (or straight opposite: a thin plate's other side is far
+         anyway): the front of a thin letter must not read its color off the side wall a tenth of a millimetre away */
+      const nx=fn[t*3],ny=fn[t*3+1],nzz=fn[t*3+2],ok=p=>Math.abs(nx*cloud.N[p*3]+ny*cloud.N[p*3+1]+nzz*cloud.N[p*3+2])>=0.5;
+      let [j,d]=cloud.G.near(x,y,zz,4,ok); if(j<0)[j,d]=cloud.G.near(x,y,zz,4); if(j<0)[j,d]=cloud.G.near(x,y,zz,40); if(j<0){d=1e9;continue;}
       r+=cloud.C[j*3];g+=cloud.C[j*3+1];bl+=cloud.C[j*3+2];k++;dist[t]=d;
       dot[t]=fn[t*3]*cloud.N[j*3]+fn[t*3+1]*cloud.N[j*3+1]+fn[t*3+2]*cloud.N[j*3+2];}
     if(k){out[t*3]=r/k;out[t*3+1]=g/k;out[t*3+2]=bl/k;}else{dist[t]=1e9;}}
@@ -535,7 +545,9 @@ async function transferColors(part,cloud,Mextra,tick0){
      far from it. A piece reshaped in part-out (extended limb, rounded hip) still faces the same way as
      the figure, so it stays visible up to 3 mm off the figure. */
   const near=Float32Array.from(dist); /* the plain distance to the nearest colored surface, kept for filling cut geometry */
-  for(let t=0;t<n;t++){if(dot[t]*flip<0.35)dist[t]=Math.max(dist[t],1e6);else if(dist[t]<3)dist[t]=0;}
+  /* facing is judged without sign: a face wound backwards (a flat logo's bottom cap) still lies on the surface it
+     is nearest to, and a cut face or socket wall still fails, since it is sideways to it */
+  for(let t=0;t<n;t++){if(Math.abs(dot[t])<0.35)dist[t]=Math.max(dist[t],1e6);else if(dist[t]<3)dist[t]=0;}
   return {rgb:out,dist,near};
 }
 
