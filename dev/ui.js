@@ -6,7 +6,7 @@ const S=window._spcS={on:new Set(),figPart:-1,target:null,figure:null,images:[],
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const log=(m,err)=>{const el=q("spcLog");const pre=(!err&&window._spcProg!=null&&m)?(Math.round(window._spcProg)+"% · "):"";el.innerHTML=err?`<span class="err">${esc(m)}</span>`:esc(pre+m);};
 /* overall progress: each stage's share of a typical run; a stage can report its own fraction done */
-const STAGES=[["Lining the colors up",8],["Sizing the whole figure",4],["Finding piece",22],["Placing",4],["Sampling colors",3],["Painting your photos",8],["Finding color regions",3],["Finding spots no one will see",14],["Reading your photos",4],["Putting color edges",8],["Cleaning up the edges",3],["Setting edges onto the sculpt",3],["Fitting paint to raised strips",8],["Setting color edges",4],["Finishing the paint",10],["Sculpt rules",6],["Writing the 3MF",4]];
+const STAGES=[["Lining the colors up",8],["Sizing the whole figure",4],["Finding piece",22],["Placing",4],["Coloring",30],["Sampling colors",3],["Painting your photos",8],["Finding color regions",3],["Finding spots no one will see",14],["Reading your photos",4],["Putting color edges",8],["Cleaning up the edges",3],["Setting edges onto the sculpt",3],["Fitting paint to raised strips",8],["Setting color edges",4],["Finishing the paint",10],["Sculpt rules",6],["Writing the 3MF",4]];
 const stageStart=new Map();{let acc=0;for(const [k,w] of STAGES){stageStart.set(k,acc);acc+=w;}stageStart.set("__total",acc);}
 const prog=(stageKey,frac)=>{const st=stageStart.get(stageKey);if(st==null)return;const w=STAGES.find(x=>x[0]===stageKey)[1];window._spcProg=100*(st+w*Math.max(0,Math.min(1,frac||0)))/stageStart.get("__total");};
 const logS=(m,frac)=>{if(m.startsWith('Done')){window._spcProg=100;log(m);return;}for(const [k] of STAGES)if(m.startsWith(k)){prog(k,frac);break;}log(m);};
@@ -318,7 +318,7 @@ async function run(){S.patterned=false;
     if(!active.includes(pi)){raws.push(null);continue;}
     let Mx=null;
     if(parted){Mx=regM[pi];lastErr=errs[pi];(S.fitErr=S.fitErr||{})[pi]=lastErr;(window._spcReg=window._spcReg||{})[p.name]={M:Mx,err:lastErr};if(lastErr>0.6)flags.push(`${p.name} (${lastErr.toFixed(2)} mm)`);}
-    log(`Coloring ${p.name}…`);await tick();
+    logS(`Coloring ${p.name}… (${active.indexOf(pi)+1} of ${active.length})`,active.indexOf(pi)/Math.max(1,active.length));await tick();
     let tr;if(photoOnly){/* how far each face sits from the figure's surface: far means hidden (joints, sockets) */
       const g=pieceGeo(pi,parted?regM:null),dist=new Float32Array(g.n);
       if(parted)for(let t=0;t<g.n;t++)dist[t]=G.near(g.c[t*3],g.c[t*3+1],g.c[t*3+2],8)[1];
