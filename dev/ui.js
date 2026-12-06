@@ -3503,10 +3503,13 @@ function smoothEdges(active,hid){const R=S.regions.length,it=window._spcSmoothIt
    look hits a piece within a short distance (a neck post inside the head, the inside of a wing slot), no one
    will see that area, so it is hidden and takes the color around it */
 async function tuckedAreas(active,regM,hid){const t0=performance.now();let done=0,total=0;for(const pi of active)total+=S.parts[pi]?S.nb[pi].length/3:0;const geo=active.map(pi=>pieceGeo(pi,regM)),dup=samePlace(geo),gcache=new Map();
-  const gridFor=g=>{const key=geo.filter(h=>!dup.has(g.pi+"|"+h.pi)).map(h=>h.pi).join(',');if(gcache.has(key))return gcache.get(key);const P=[];geo.forEach(h=>{if(dup.has(g.pi+"|"+h.pi))return;for(let t=0;t<h.n;t++)P.push(h.c[t*3],h.c[t*3+1],h.c[t*3+2]);});const G=C.grid(Float32Array.from(P),0.7);gcache.set(key,G);return G;};
+  /* the looks only need to know whether a surface is within 0.7 mm, so each piece is thinned to one point per
+     0.3 mm voxel first (a fine mesh has 10x more face centers than that, and every look paid for all of them) */
+  const thin=h=>{if(h.sp)return h.sp;const seen=new Set(),P=[],Nn=[];for(let t=0;t<h.n;t++){const x=h.c[t*3],y=h.c[t*3+1],z=h.c[t*3+2];const k=((Math.round(x/0.3)*73856093)^(Math.round(y/0.3)*19349663)^(Math.round(z/0.3)*83492791))|0;if(seen.has(k))continue;seen.add(k);P.push(x,y,z);Nn.push(h.fn[t*3],h.fn[t*3+1],h.fn[t*3+2]);}return h.sp={p:Float32Array.from(P),n:Float32Array.from(Nn)};};
+  const gridFor=g=>{const key=geo.filter(h=>!dup.has(g.pi+"|"+h.pi)).map(h=>h.pi).join(',');if(gcache.has(key))return gcache.get(key);const P=[];geo.forEach(h=>{if(dup.has(g.pi+"|"+h.pi))return;const sp=thin(h);for(let i=0;i<sp.p.length;i++)P.push(sp.p[i]);});const G=C.grid(Float32Array.from(P),0.7);gcache.set(key,G);return G;};
   let tucked=0,inside=0;
   const hit=(Gr,x,y,z,dx,dy,dz,max,step)=>{const l=Math.hypot(dx,dy,dz);for(let d=1.2;d<=max;d+=step){const [j,dd]=Gr.near(x+dx/l*d,y+dy/l*d,z+dz/l*d,1);if(j>=0&&dd<0.7)return true;}return false;};
-  for(const g of geo){const o=S.offs[g.pi],Gs=C.grid(g.c,0.8),G=gridFor(g);
+  for(const g of geo){const o=S.offs[g.pi],sp=thin(g),Gs=(g.Gs=g.Gs||C.grid(sp.p,0.8)),G=gridFor(g);
     for(let t=0;t<g.n;t++){if((++done&16383)===0){logS("Finding spots no one will see… "+Math.round(100*done/Math.max(1,total))+"%",done/Math.max(1,total));await tick();}if(hid[o+t])continue;const x=g.c[t*3],y=g.c[t*3+1],z=g.c[t*3+2],nx=g.fn[t*3],ny=g.fn[t*3+1],nz=g.fn[t*3+2];
       let ax=Math.abs(nx)<0.9?1:0,ay=ax?0:1;let ux=-nz*ay,uy=nz*ax,uz=nx*ay-ny*ax;const ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;
       const vx=ny*uz-nz*uy,vy=nz*ux-nx*uz,vz=nx*uy-ny*ux;
@@ -3514,7 +3517,7 @@ async function tuckedAreas(active,regM,hid){const t0=performance.now();let done=
       /* close by: pressed into another piece or a narrow pocket */
       if(hit(G,x,y,z,nx,ny,nz,6,0.6)){let b=0;for(let a2=0;a2<6;a2++){const [dx,dy,dz]=tilt(a2);if(hit(G,x,y,z,dx,dy,dz,8,0.6))b++;}if(b>=6){hid[o+t]=1;tucked++;continue;}}
       /* the wall of a narrow slot or channel: straight out, the opposite wall faces back within a few mm */
-      {const l=1;let wall=false;for(let d=1.2;d<=6&&!wall;d+=0.6){const [j,dd]=Gs.near(x+nx*d,y+ny*d,z+nz*d,1);if(j>=0&&dd<0.7&&nx*g.fn[j*3]+ny*g.fn[j*3+1]+nz*g.fn[j*3+2]<-0.5)wall=true;}
+      {const l=1;let wall=false;for(let d=1.2;d<=6&&!wall;d+=0.6){const [j,dd]=Gs.near(x+nx*d,y+ny*d,z+nz*d,1);if(j>=0&&dd<0.7&&nx*sp.n[j*3]+ny*sp.n[j*3+1]+nz*sp.n[j*3+2]<-0.5)wall=true;}
         if(wall){let b=0;for(let a2=0;a2<6;a2++){const [dx,dy,dz]=tilt(a2);if(hit(Gs,x,y,z,dx,dy,dz,10,0.6))b++;}if(b>=3){hid[o+t]=1;inside++;continue;}}}
       /* inside the piece: a socket or hollow that only opens through a slot (where the wings plug in). Only looked for
          where the straight look hits the piece at all (open surface, the common case, is skipped: one cheap ray first) */
@@ -3525,7 +3528,7 @@ async function tuckedAreas(active,regM,hid){const t0=performance.now();let done=
       for(let h=0;h<comp.length;h++){const t=comp[h];a+=S.area[o+t];if(a>80){open=true;}for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0){open=true;continue;}if(!seen[u]&&!hid[o+u]){seen[u]=1;comp.push(u);}}}
       if(open)continue;
       /* and it sits down in the slot: tilted looks from it run into the walls (a raised belt box doesn't) */
-      const Gs=g.Gs||(g.Gs=C.grid(g.c,0.8));let looks=0,blk=0;
+      const Gs=g.Gs||(g.Gs=C.grid(thin(g).p,0.8));let looks=0,blk=0;
       for(let k=0;k<comp.length;k+=Math.max(1,Math.floor(comp.length/10))){const t=comp[k],x=g.c[t*3],y=g.c[t*3+1],z=g.c[t*3+2],nx=g.fn[t*3],ny=g.fn[t*3+1],nz=g.fn[t*3+2];
         let ax=Math.abs(nx)<0.9?1:0,ay=ax?0:1;let ux=-nz*ay,uy=nz*ax,uz=nx*ay-ny*ax;const ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;const vx=ny*uz-nz*uy,vy=nz*ux-nx*uz,vz=nx*uy-ny*ux;
         for(let a2=0;a2<6;a2++){const c=Math.cos(a2*Math.PI/3),s2=Math.sin(a2*Math.PI/3);looks++;if(hit(Gs,x,y,z,nx*0.5+(ux*c+vx*s2)*0.87,ny*0.5+(uy*c+vy*s2)*0.87,nz*0.5+(uz*c+vz*s2)*0.87,5,0.6))blk++;}}
