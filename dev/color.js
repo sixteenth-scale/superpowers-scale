@@ -365,8 +365,12 @@ async function readGLB(buf){
 function grid(pts,cell){ /* dense CSR grid: cell lookups are array reads */
   const n=pts.length/3, lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<pts.length;i+=3)for(let k=0;k<3;k++){const v=pts[i+k];if(v<lo[k])lo[k]=v;if(v>hi[k])hi[k]=v;}
+  /* a zero, negative or NaN cell would loop forever below (cell*1.25 stays 0): size it from the extent instead */
+  const ext=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
+  if(!(cell>0)||!isFinite(cell))cell=isFinite(ext)&&ext>0?ext/100:1;
   let dim=[0,1,2].map(k=>Math.max(1,Math.ceil((hi[k]-lo[k])/cell)+1));
-  while(dim[0]*dim[1]*dim[2]>6e6){cell*=1.25;dim=[0,1,2].map(k=>Math.max(1,Math.ceil((hi[k]-lo[k])/cell)+1));}
+  while(isFinite(dim[0]*dim[1]*dim[2])&&dim[0]*dim[1]*dim[2]>6e6){cell*=1.25;dim=[0,1,2].map(k=>Math.max(1,Math.ceil((hi[k]-lo[k])/cell)+1));}
+  if(!isFinite(dim[0]*dim[1]*dim[2]))dim=[1,1,1];
   const [nx,ny,nz]=dim, nc=nx*ny*nz, cnt=new Int32Array(nc+1), cid=new Int32Array(n);
   for(let i=0;i<n;i++){const x=Math.floor((pts[i*3]-lo[0])/cell),y=Math.floor((pts[i*3+1]-lo[1])/cell),z=Math.floor((pts[i*3+2]-lo[2])/cell);
     const c=(z*ny+y)*nx+x;cid[i]=c;cnt[c+1]++;}
