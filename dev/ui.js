@@ -263,11 +263,21 @@ async function run(){S.patterned=false;
   let G=null;
   if(parted){G=C.grid(figPts.p,al.diag/80);
     /* which size of the figure is right: the one the torso (the biggest body piece) sits on with the least error */
-    const ks=[...new Set([1,...(S._figK||[])].filter(x=>isFinite(x)&&x>0.5&&x<2).map(x=>+x.toFixed(2)))].filter((x,i,a)=>a.findIndex(y=>Math.abs(y-x)<0.04)===i);
-    if(ks.length>1&&S._fig0){const body=active.filter(i=>/torso|chest|body/i.test(S.parts[i].name));const tp=body.length?body[0]:active.slice().sort((a,b)=>S.parts[b].m.f.length-S.parts[a].m.f.length)[0];
+    let ks=[...new Set([1,...(S._figK||[])].filter(x=>isFinite(x)&&x>0.5&&x<2).map(x=>+x.toFixed(2)))].filter((x,i,a)=>a.findIndex(y=>Math.abs(y-x)<0.04)===i);
+    const body=active.filter(i=>/torso|chest|body/i.test(S.parts[i].name));
+    const diagOf=p=>{const v=C.xf(p.M,p.m.v);const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<lo[k])lo[k]=v[i+k];if(v[i+k]>hi[k])hi[k]=v[i+k];}return Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);};
+    if(!body.length&&S._fig0){
+      /* a vehicle or playset: its whole-model copy can be at any size (a 160 mm reference for 400 mm of parts), and its parts are
+         hollow shells, so the area reading overshoots. Try sizes from "the biggest piece just fits" up to the area reading. */
+      const dp=Math.max(...active.map(i=>diagOf(S.parts[i]))),df=Math.max(...S._fig0.map(diagOf));
+      const kmin=Math.max(0.5,0.9*dp/df),kmax=Math.max(kmin*1.3,(S._figK||[1])[1]*1.1||kmin*4);
+      ks=[1];for(let k=kmin;k<=kmax;k*=1.25)ks.push(+k.toFixed(3));ks=ks.filter((x,i,a)=>a.findIndex(y=>Math.abs(y-x)<0.03*x)===i);}
+    if(ks.length>1&&S._fig0){const tp=body.length?body[0]:active.slice().sort((a,b)=>diagOf(S.parts[b])-diagOf(S.parts[a]))[0];
       logS("Sizing the whole figure to the pieces…");await tick();const scaled=k=>{let cx0=0,cy0=0,z00=Infinity,nn=0;S._fig0.forEach(p=>{const v=C.xf(p.M,p.m.v);for(let i=0;i<v.length;i+=3){cx0+=v[i];cy0+=v[i+1];z00=Math.min(z00,v[i+2]);nn++;}});cx0/=nn;cy0/=nn;
         const Sm=[k,0,0,0,0,k,0,0,0,0,k,0,cx0*(1-k),cy0*(1-k),z00*(1-k),1];return S._fig0.map(p=>({...p,M:C.mul4(Sm,p.M)}));};
       let best=null;for(const k of ks){const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);if(!best||r.err<best.err)best={k,err:r.err,f,pts,g};}
+      if(!body.length){ /* refine round the best size */
+        for(const m of [0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);if(r.err<best.err)best={k,err:r.err,f,pts,g};}}
       fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;}}
   const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
   const errs=[];
