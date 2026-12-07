@@ -275,9 +275,16 @@ async function run(){S.patterned=false;
     if(ks.length>1&&S._fig0){const tp=body.length?body[0]:active.slice().sort((a,b)=>diagOf(S.parts[b])-diagOf(S.parts[a]))[0];
       logS("Sizing the whole figure to the pieces…");await tick();const scaled=k=>{let cx0=0,cy0=0,z00=Infinity,nn=0;S._fig0.forEach(p=>{const v=C.xf(p.M,p.m.v);for(let i=0;i<v.length;i+=3){cx0+=v[i];cy0+=v[i+1];z00=Math.min(z00,v[i+2]);nn++;}});cx0/=nn;cy0/=nn;
         const Sm=[k,0,0,0,0,k,0,0,0,0,k,0,cx0*(1-k),cy0*(1-k),z00*(1-k),1];return S._fig0.map(p=>({...p,M:C.mul4(Sm,p.M)}));};
-      let best=null;for(const k of ks){const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);if(!best||r.err<best.err)best={k,err:r.err,f,pts,g};}
+      /* the fit error alone favors a bigger whole model (more surface for the piece to lie near), so for a vehicle the
+         error is read both ways: piece to model, and the model's points inside the piece's box back to the piece */
+      const two=(r,pts)=>{if(body.length)return r.err;const M=C.mul4(r.M,S.parts[tp].M),sp=C.samplePts(S.parts[tp].m,M,3000,C.RNG(5)).p,g2=C.grid(sp,2.0);
+        const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<sp.length;i+=3)for(let k=0;k<3;k++){if(sp[i+k]<lo[k])lo[k]=sp[i+k];if(sp[i+k]>hi[k])hi[k]=sp[i+k];}
+        let n=0,sum=0;for(let i=0;i<pts.p.length;i+=3){const x=pts.p[i],y=pts.p[i+1],z=pts.p[i+2];if(x<lo[0]-1||x>hi[0]+1||y<lo[1]-1||y>hi[1]+1||z<lo[2]-1||z>hi[2]+1)continue;const [j,d]=g2.near(x,y,z,6);sum+=j>=0?Math.min(d,12):12;n++;}
+        return r.err+(n?sum/n:12);};
+      let best=null;for(const k of ks){const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(!best||e<best.err)best={k,err:e,f,pts,g};}
       if(!body.length){ /* refine round the best size */
-        for(const m of [0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);if(r.err<best.err)best={k,err:r.err,f,pts,g};}}
+        for(const m of [0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
+      (window._spcDbg=window._spcDbg||{}).sizeTrials=ks;
       fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;}}
   const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
   const errs=[];
