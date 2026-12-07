@@ -12210,8 +12210,12 @@ function snapMainToRidges(active,D,opt){D=D||8;opt=opt||{};let moved=0;const rep
       const dist=new Float32Array(n).fill(Infinity),q=[];
       for(let t=0;t<n;t++){const L=S.label[o+t];if(L!==a&&L!==b)continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0){const M=S.label[o+u];if(M!==L&&(M===a||M===b)){dist[t]=0;q.push(t);break;}}}}
       if(!q.length)continue;
-      for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M!==a&&M!==b)continue;
-          const dd=dist[t]+Math.hypot(g.c[u*3]-g.c[t*3],g.c[u*3+1]-g.c[t*3+1],g.c[u*3+2]-g.c[t*3+2]);if(dd<dist[u]&&dd<=D){dist[u]=dd;q.push(u);}}}
+      /* distance band out to D: a queue with an in-queue flag, so a face is never queued twice at once (the plain
+         re-push version grew the queue past the array limit on a 200k-face hull) */
+      {const inq=new Uint8Array(n);for(const t of q)inq[t]=1;let h=0;const Q=q.slice();
+        while(h<Q.length){const t=Q[h++];inq[t]=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M!==a&&M!==b)continue;
+          const dd=dist[t]+Math.hypot(g.c[u*3]-g.c[t*3],g.c[u*3+1]-g.c[t*3+1],g.c[u*3+2]-g.c[t*3+2]);if(dd<dist[u]-1e-4&&dd<=D){dist[u]=dd;if(!inq[u]){inq[u]=1;Q.push(u);}}}
+          if(h>1<<20){Q.splice(0,h);h=0;}}}
       const fr=[],idx=new Int32Array(n).fill(-1);for(let t=0;t<n;t++)if(dist[t]<=D){idx[t]=fr.length;fr.push(t);}
       const N=fr.length,sc=new Float64Array(N),tc=new Float64Array(N),eu=[],ev=[],ew=[];
       const cheap=opt.cheapMap&&opt.cheapMap.get(pi)?(t=>opt.cheapMap.get(pi)[t]>0):(t=>bend[t]>0.03);
@@ -12565,7 +12569,7 @@ function mirrorTrim(active,regM){const rep=[];const nm=pi=>S.parts[pi].name.toLo
       /* the cuff edge is left as the strip rule made it: no copying within 3 mm of the paint above the boot */
       const nearTop=new Uint8Array(gd.n);{const q=[],dist=new Float32Array(gd.n).fill(Infinity),nbD=S.nb[dst];
         for(let t=0;t<gd.n;t++){const c2=S.label[od+t];if(c2!==T&&!hosts.has(c2)){dist[t]=0;q.push(t);}}
-        for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbD[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gd.c[t*3]-gd.c[u*3],gd.c[t*3+1]-gd.c[u*3+1],gd.c[t*3+2]-gd.c[u*3+2]);if(nd<dist[u]&&nd<=3){dist[u]=nd;q.push(u);}}}
+        for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbD[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gd.c[t*3]-gd.c[u*3],gd.c[t*3+1]-gd.c[u*3+1],gd.c[t*3+2]-gd.c[u*3+2]);if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
         for(let t=0;t<gd.n;t++)if(dist[t]<=3)nearTop[t]=1;}
       let zd=Infinity;for(let t=0;t<gd.n;t++)zd=Math.min(zd,gd.c[t*3+2]);
       for(let t=0;t<gd.n;t++){const cur=S.label[od+t];if(cur!==T&&!hosts.has(cur))continue;if(nearTop[t])continue;
@@ -12589,7 +12593,7 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
     /* the cuff stays as the strip rule made it: no copying within 3 mm of the paint above the boot */
     const nearTop=new Uint8Array(gC.n);{const dist=new Float32Array(gC.n).fill(Infinity),q=[],nbC=S.nb[Cf];
       for(let t=0;t<gC.n;t++)if(!boot.has(S.label[oC+t])){dist[t]=0;q.push(t);}
-      for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbC[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gC.c[t*3]-gC.c[u*3],gC.c[t*3+1]-gC.c[u*3+1],gC.c[t*3+2]-gC.c[u*3+2]);if(nd<dist[u]&&nd<=3){dist[u]=nd;q.push(u);}}}
+      for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbC[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gC.c[t*3]-gC.c[u*3],gC.c[t*3+1]-gC.c[u*3+1],gC.c[t*3+2]-gC.c[u*3+2]);if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
       for(let t=0;t<gC.n;t++)if(dist[t]<=3)nearTop[t]=1;}
     for(let t=0;t<gC.n;t++){const cur=S.label[oC+t];if(!boot.has(cur)||nearTop[t])continue;const [j,d]=G.near(gC.c[t*3],gC.c[t*3+1],gC.c[t*3+2],3);if(j<0||d>0.6)continue;
       if(gC.fn[t*3]*gR.fn[j*3]+gC.fn[t*3+1]*gR.fn[j*3+1]+gC.fn[t*3+2]*gR.fn[j*3+2]<0.7)continue;hit++;
