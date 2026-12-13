@@ -10361,6 +10361,17 @@ async function run(){S.patterned=false;
     /* and below the glove or boot rim it is all glove or boot (a hole of suit paint there is a blemish) */
     if(S.below)for(const pi in S.below){const bl=S.below[pi],bp=S.belowP&&S.belowP[pi],o=S.offs[pi];if(!bl||bp==null)continue;for(let t=0;t<bl.length;t++)if(bl[t]&&S.label[o+t]>=0&&S.label[o+t]!==bp&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=bp;nr++;}}
     (window._spcDbg=window._spcDbg||{}).lineFix=nr;}
+  /* last placement step: every line that has a crease in reach sits in it, groove before ridge */
+  if(!window._spcNoSeat){try{logS("Seating the color lines in the sculpt's creases…");await tick();
+      const lk=(pi,t)=>{const F=S.lineF&&S.lineF[pi];return !!(F&&F.ok&&F.ok[t]);};
+      const s0=lineScore(active,hid),r=seatLines(active,hid,+(window._spcSeatD||0.7),lk),s1=lineScore(active,hid);
+      (window._spcDbg=window._spcDbg||{}).seat={before:s0,after:s1,moved:r.moved,pairs:r.pairs};
+      log(`Color lines: ${Math.round(100*s1.onCrease)}% run in a sculpted crease (was ${Math.round(100*s0.onCrease)}%), ${Math.round(100*s1.groove)}% of those in the groove (was ${Math.round(100*s0.groove)}%).`);
+    }catch(e){console.warn('seatLines',e);}}
+  /* two paints on one piece that are nearly the same color: say so, the owner decides whether they are one */
+  try{const seenP=new Set();for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
+      const ks=[...ar].filter(([l,a])=>a>=2).map(([l])=>l);for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){const a=S.regions[ks[i]],b=S.regions[ks[j]];if(!a||!b)continue;const d=C.dE(C.lab(...a.rgb),C.lab(...b.rgb));
+        if(d<12){const k=Math.min(ks[i],ks[j])+"|"+Math.max(ks[i],ks[j]);if(!seenP.has(k)){seenP.add(k);log(`Two paints are nearly the same color (${C.rgb2hex(a.rgb)} and ${C.rgb2hex(b.rgb)}, on ${S.parts[pi].name.replace(/^.*?_\d+_/,"")}). If they are meant to be one, give them the same filament.`);}}}}}catch(e){console.warn('dupes',e);}
   await stepT('if window _spcSnap window _spcSnap final');
   if(window._spcSnap)window._spcSnap('final',S.label,x=>S.regions[x].rgb,hid);
   await stepT('sumAreas');
@@ -12209,6 +12220,60 @@ function hiddenToAreas(active,hid){let on=0,off=0;
    the leg, the top of a boot, a sleeve edge) is a ring of strongly bent faces; a minimum cut through a wide band
    around the current border, where cutting along bent faces is almost free and cutting smooth surface is dear,
    lands the border on that ring if there is one, or on the shortest smooth line if there isn't */
+window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;}};
+/* Where the color lines sit on the sculpt. A crease is an edge whose faces turn 15 degrees or more; it is a groove when
+   the neighbor's center rises above this face's plane. Counted on faces people see. */
+function lineScore(active,hid){let tot=0,on=0,gr=0;const per={};
+  for(const pi of active){const g=pieceGeo(pi,null),o=S.offs[pi],n=g.n,nb=S.nb[pi],v=g.v,F=g.f;let t0=0,o0=0,g0=0;
+    for(let t=0;t<n;t++){if(hid[o+t])continue;const L=S.label[o+t];if(L<0)continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<=t||hid[o+u])continue;const M=S.label[o+u];if(M<0||M===L)continue;
+        const x=F[t*3+e],y=F[t*3+(e+1)%3],len=Math.hypot(v[x*3]-v[y*3],v[x*3+1]-v[y*3+1],v[x*3+2]-v[y*3+2]);
+        const c=g.fn[t*3]*g.fn[u*3]+g.fn[t*3+1]*g.fn[u*3+1]+g.fn[t*3+2]*g.fn[u*3+2];t0+=len;
+        if(c<0.9659){o0+=len;if((g.c[u*3]-g.c[t*3])*g.fn[t*3]+(g.c[u*3+1]-g.c[t*3+1])*g.fn[t*3+1]+(g.c[u*3+2]-g.c[t*3+2])*g.fn[t*3+2]>0)g0+=len;}}}
+    per[S.parts[pi].name]=[+t0.toFixed(1),t0?+(o0/t0).toFixed(3):0,o0?+(g0/o0).toFixed(3):0];tot+=t0;on+=o0;gr+=g0;}
+  return {line:+tot.toFixed(1),onCrease:tot?+(on/tot).toFixed(3):0,groove:on?+(gr/on).toFixed(3):0,per};}
+/* Seat the lines: wherever a crease runs within D of a color line, the line moves into it - and into the groove at the
+   foot of a raised part rather than onto its ridge. A line with no crease in reach stays where it is. */
+function seatLines(active,hid,D,lock){D=D||0.7;let moved=0,pairsDone=0;const dw=+(window._spcSeatW||0.25);
+  for(const pi of active){const g=pieceGeo(pi,null),o=S.offs[pi],n=g.n,nb=S.nb[pi],A=S.area,v=g.v,F=g.f;
+    /* cost of cutting across each face edge: nearly free in a groove, cheap on a ridge, full price on smooth surface */
+    const ec=new Float32Array(n*3);
+    for(let t=0;t<n;t++)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0){ec[t*3+e]=1;continue;}
+      const c=g.fn[t*3]*g.fn[u*3]+g.fn[t*3+1]*g.fn[u*3+1]+g.fn[t*3+2]*g.fn[u*3+2];
+      const conc=(g.c[u*3]-g.c[t*3])*g.fn[t*3]+(g.c[u*3+1]-g.c[t*3+1])*g.fn[t*3+1]+(g.c[u*3+2]-g.c[t*3+2])*g.fn[t*3+2]>0;
+      ec[t*3+e]=c<0.9659?(conc?0.02:0.2):c<0.9903?(conc?0.2:0.5):1;}
+    /* the pairs of paints that meet on this piece, with how much line they share */
+    const pr=new Map();
+    for(let t=0;t<n;t++){if(hid[o+t])continue;const L=S.label[o+t];if(L<0)continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<=t||hid[o+u])continue;const M=S.label[o+u];if(M<0||M===L)continue;
+        const x=F[t*3+e],y=F[t*3+(e+1)%3],len=Math.hypot(v[x*3]-v[y*3],v[x*3+1]-v[y*3+1],v[x*3+2]-v[y*3+2]);const k=L<M?L+"|"+M:M+"|"+L;pr.set(k,(pr.get(k)||0)+len);}}
+    for(const [k,sh] of [...pr].sort((x,y)=>y[1]-x[1])){if(sh<1.5)continue;const [a,b]=k.split("|").map(Number);
+      const dist=new Float32Array(n).fill(Infinity),Q=[];
+      for(let t=0;t<n;t++){if(hid[o+t])continue;const L=S.label[o+t];if(L!==a&&L!==b)continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!hid[o+u]){const M=S.label[o+u];if(M!==L&&(M===a||M===b)){dist[t]=0;Q.push(t);break;}}}}
+      if(!Q.length)continue;
+      {const inq=new Uint8Array(n);for(const t of Q)inq[t]=1;let h=0;
+        while(h<Q.length){const t=Q[h++];inq[t]=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;const M=S.label[o+u];if(M!==a&&M!==b)continue;
+          const dd=dist[t]+Math.hypot(g.c[u*3]-g.c[t*3],g.c[u*3+1]-g.c[t*3+1],g.c[u*3+2]-g.c[t*3+2]);if(dd<dist[u]-1e-4&&dd<=D){dist[u]=dd;if(!inq[u]){inq[u]=1;Q.push(u);}}}}}
+      const fr=[],idx=new Int32Array(n).fill(-1);for(let t=0;t<n;t++)if(dist[t]<=D){idx[t]=fr.length;fr.push(t);}
+      const N=fr.length;if(N<8)continue;
+      /* is there a crease in reach at all? if not this line is a drawn one (an eye, an emblem): leave it */
+      let cre=0;for(const t of fr)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>t&&idx[u]>=0&&ec[t*3+e]<=0.2){const x=F[t*3+e],y=F[t*3+(e+1)%3];cre+=Math.hypot(v[x*3]-v[y*3],v[x*3+1]-v[y*3+1],v[x*3+2]-v[y*3+2]);}}
+      if(cre<0.3*sh)continue;
+      const sc=new Float64Array(N),tc=new Float64Array(N),eu=[],ev=[],ew=[];let a0=0,b0=0;
+      for(let q=0;q<N;q++){const t=fr[q],cur=S.label[o+t];if(cur===a)a0+=A[o+t];else b0+=A[o+t];
+        let ca=cur===a?0:dw*A[o+t],cb=cur===b?0:dw*A[o+t];
+        if((S.keepHard&&S.keepHard[o+t])||(lock&&lock(pi,t))){if(cur===a)cb+=1e6;else ca+=1e6;}
+        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;const x=F[t*3+e],y=F[t*3+(e+1)%3],len=Math.hypot(v[x*3]-v[y*3],v[x*3+1]-v[y*3+1],v[x*3+2]-v[y*3+2]);
+          if(idx[u]<0){const M=S.label[o+u];if(M===a)cb+=1e6;else if(M===b)ca+=1e6;}
+          else if(u>t){eu.push(q);ev.push(idx[u]);ew.push(len*ec[t*3+e]);}}
+        const m=Math.min(ca,cb);sc[q]=cb-m;tc[q]=ca-m;}
+      const side=minCut(N,sc,tc,eu,ev,ew);
+      /* the cut labels each face a (source side) or b; never let it swallow a patch: both paints keep 70% of what they had in the band */
+      let a1=0,b1=0;const want=new Int32Array(N);for(let q=0;q<N;q++){want[q]=side[q]?a:b;if(want[q]===a)a1+=A[o+fr[q]];else b1+=A[o+fr[q]];}
+      if(a1<0.7*a0||b1<0.7*b0){ /* maybe the sides came back the other way round */
+        let a2=0,b2=0;for(let q=0;q<N;q++){if(side[q])b2+=A[o+fr[q]];else a2+=A[o+fr[q]];}
+        if(a2<0.7*a0||b2<0.7*b0)continue;for(let q=0;q<N;q++)want[q]=side[q]?b:a;}
+      let mv=0;for(let q=0;q<N;q++){const t=fr[q];if(S.label[o+t]!==want[q]){S.label[o+t]=want[q];mv++;}}
+      moved+=mv;pairsDone++;}}
+  return {moved,pairs:pairsDone};}
 function snapMainToRidges(active,D,opt){D=D||8;opt=opt||{};let moved=0;const rep=[];
   for(const pi of active){const g=pieceGeo(pi,null),o=S.offs[pi],n=g.n,nb=S.nb[pi],A=S.area,v=g.v,F=g.f;
     /* bend: how far the normals turn within two rings of a face */
