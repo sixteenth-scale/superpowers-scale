@@ -14033,7 +14033,9 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         const bord=[];for(const [k,v] of zc)if(v>=0.1*za){const q=stat(f=>{for(const J of jobs)for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!inZ[i])f(i);}});if(q&&q.a>=5)bord.push(q);}
         if(bord.length){const zf=(i,q)=>{const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);return Math.hypot((l[0]-q.lab[0])/(2*Math.max(5,q.sd[0])),(l[1]-q.lab[1])/Math.max(2.5,q.sd[1]),(l[2]-q.lab[2])/Math.max(2.5,q.sd[2]));};
           const odd=zone.filter(i=>bord.every(q=>zf(i,q)>2.5)),os=stat(f=>{for(const i of odd)f(i);});
-          if(os&&os.a>=Math.max(5,0.4*st.a)&&bord.every(q=>{const f=far(os,q);return f.far&&f.d>=12;})){
+          if(os&&os.a>=Math.max(5,0.4*st.a)&&bord.every(q=>{const f=far(os,q),c1=Math.hypot(os.lab[1],os.lab[2]),c2=Math.hypot(q.lab[1],q.lab[2]);let dh=Math.abs(Math.atan2(os.lab[2],os.lab[1])-Math.atan2(q.lab[2],q.lab[1]))*180/Math.PI;if(dh>180)dh=360-dh;
+            /* a clear gap: another hue, or far apart outright — a redder red beside a red is the same paint */
+            return f.far&&(f.d>=18||(c1>=10&&c2>=10&&dh>=25));})){
             let T2=-1,b2=Infinity;inRole.fill(0);for(const i of zone)inRole[i]=1;regStat.clear();
             for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(os,q);if(!f.far&&f.d<b2){b2=f.d;T2=k;}}
             if(T2<0){T2=S.regions.length;S.regions.push({id:T2,rgb:lab2rgb(os.lab),fil:-1,area:0,dE:0,patch:false,role:name});}
