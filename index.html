@@ -13987,6 +13987,8 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
     const lab2rgb=l=>{const fy=(l[0]+16)/116,fx=fy+l[1]/500,fz=fy-l[2]/200,f=t=>t>6/29?t*t*t:3*(6/29)*(6/29)*(t-4/29),X=0.95047*f(fx),Y=f(fy),Z=1.08883*f(fz);
       const g=v=>{v=Math.max(0,Math.min(1,v));return v<=0.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-0.055;};return [g(3.2406*X-1.5372*Y-0.4986*Z),g(-0.9689*X+1.8758*Y+0.0415*Z),g(0.0557*X-0.2040*Y+1.0570*Z)];};
     const regStat=new Map(),ofReg=k=>{if(!regStat.has(k))regStat.set(k,stat(f=>{for(const J of jobs)for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!inRole[i])f(i);}}));return regStat.get(k);};
+    /* a clear gap between two readings: another hue, or far apart outright (a lit black beside a black is the same paint) */
+    const gap=(x,q)=>{const f=far(x,q),c1=Math.hypot(x.lab[1],x.lab[2]),c2=Math.hypot(q.lab[1],q.lab[2]);let dh=Math.abs(Math.atan2(x.lab[2],x.lab[1])-Math.atan2(q.lab[2],q.lab[1]))*180/Math.PI;if(dh>180)dh=360-dh;return f.far&&(f.d>=18||(c1>=10&&c2>=10&&dh>=25));};
     const made=[];
     for(const [name,minA] of [['face',10],['hair',10],['eyes',0.8]]){const r=roles.get(name);if(!r)continue;
       const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])f(o+t);};
@@ -14031,7 +14033,7 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       if(cur<0)continue;inRole.fill(0);each(i=>{inRole[i]=1;});regStat.clear();
       /* only a region that reads plainly unlike what its pieces mostly wear is a part of its own: relief on a plain suit stays the suit */
       let plain=false;{const os=new Set(r.faces.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
-        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!far(st,q).far;}
+        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);}
       let T=-1,bd=Infinity,info=null;if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
       let how='reads like a paint on the figure';
       if(T<0){const q=ofReg(cur);if(!q||q.a<0.25*st.a){T=cur;how='its own paint';}
