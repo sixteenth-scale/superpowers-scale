@@ -269,6 +269,53 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       if(J.masks.piping)set(J.masks.piping,sug(vP),'piping · '+J.name);if(J.masks.grooves)set(J.masks.grooves,sug(vG),'grooves · '+J.name);
       if(J.masks.patches){const vQ=pooled(j=>j===J?J.masks.patches:null,'photo');set(J.masks.patches,sug(vQ),'raised patches · '+J.name);}}
     const line=J.note.concat(parts.filter(x=>!/ 0(\.0)?$/.test(x))).join(', ');dbg.rules.push([J.name,J.ms,line]);rep.push(`${J.name}: ${line} mm²`);}
+  /* the head's sculpted regions paint themselves when the evidence is plain: a face opening, an eye lens or the hair whose
+     own color (the photo's true color, or the model's) is clearly not the color of the paint it wears takes its own paint.
+     Measured against the spread of both, so shading on one paint never splits it. Same rule for photos and a model. */
+  if(!window._spcNoRoleTrue){try{
+    const ev=(S.photoTrue&&S.seen&&S.seen===S.photoSeen)?S.photoTrue:S.raw,sn=S.seen,inRole=new Uint8Array(S.nFaces),rt=[];
+    const wmed=(x,w,ix)=>{ix.sort((a,b)=>x[a]-x[b]);let tot=0;for(const i of ix)tot+=w[i];let c=0;for(const i of ix){c+=w[i];if(c>=tot/2)return x[i];}return 0;};
+    const stat=each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
+      if(!w.length)return null;const ix=()=>Array.from(w.keys()),m=[wmed(L,w,ix()),wmed(a,w,ix()),wmed(b,w,ix())],sd=[L,a,b].map((x,k)=>1.4826*wmed(x.map(v=>Math.abs(v-m[k])),w,ix()));
+      let ar=0;for(const v of w)ar+=v;return {lab:m,sd,a:ar};};
+    const far=(x,y)=>{const s=k=>Math.max(2.5,Math.hypot(x.sd[k],y.sd[k])/Math.SQRT2);
+      const z=Math.hypot((x.lab[0]-y.lab[0])/(2*Math.max(5,s(0))),(x.lab[1]-y.lab[1])/s(1),(x.lab[2]-y.lab[2])/s(2)),d=Math.hypot(0.5*(x.lab[0]-y.lab[0]),x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);return {z,d,far:z>=2&&d>=6};};
+    const lab2rgb=l=>{const fy=(l[0]+16)/116,fx=fy+l[1]/500,fz=fy-l[2]/200,f=t=>t>6/29?t*t*t:3*(6/29)*(6/29)*(t-4/29),X=0.95047*f(fx),Y=f(fy),Z=1.08883*f(fz);
+      const g=v=>{v=Math.max(0,Math.min(1,v));return v<=0.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-0.055;};return [g(3.2406*X-1.5372*Y-0.4986*Z),g(-0.9689*X+1.8758*Y+0.0415*Z),g(0.0557*X-0.2040*Y+1.0570*Z)];};
+    const regStat=new Map(),ofReg=k=>{if(!regStat.has(k))regStat.set(k,stat(f=>{for(const J of jobs)for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!inRole[i])f(i);}}));return regStat.get(k);};
+    const made=[];
+    for(const [name,minA] of [['face',10],['hair',10],['eyes',0.8]]){const r=roles.get(name);if(!r)continue;
+      const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])f(o+t);};
+      const st=stat(each);if(!st||st.a<minA){rt.push([name,'unseen']);continue;}
+      const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0,ct=0;for(const [k,v] of cnt){ct+=v;if(v>cv){cv=v;cur=k;}}
+      if(cur<0)continue;inRole.fill(0);each(i=>{inRole[i]=1;});regStat.clear();
+      const ref=ofReg(cur);if(!ref||ref.a<Math.max(2,0.25*st.a)){rt.push([name,'own paint already',st.lab.map(Math.round)]);continue;}
+      const f0=far(st,ref);if(!f0.far){rt.push([name,'as painted',st.lab.map(Math.round),ref.lab.map(Math.round),+f0.z.toFixed(2),+f0.d.toFixed(1)]);continue;}
+      /* a paint this run already made, or one already on the figure, that reads the same; else a new one in the role's own color */
+      let L=-1,bd=8;for(const m of made){const f=far(st,m.st);if(!f.far&&f.d<bd){bd=f.d;L=m.L;}}
+      if(L<0)for(let k=0;k<S.regions.length;k++){if(k===cur||!(S.regions[k].area>0))continue;const q=ofReg(k);if(!q||q.a<2)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;L=k;}}
+      if(L<0){L=S.regions.length;const reg={id:L,rgb:lab2rgb(st.lab),fil:-1,area:0,dE:0,patch:false,role:name};
+        if(name==='face'&&st.lab[0]>45&&st.lab[1]>0&&st.lab[2]>0&&Math.hypot(st.lab[1],st.lab[2])>=8){const j=C.PAL.findIndex(f=>f.skin&&f.owned!==false);if(j>=0){reg.fil=j;reg.skin=true;}if(!(S.skinReg>=0))S.skinReg=L;}
+        S.regions.push(reg);}
+      made.push({L,st});
+      r.prev=r.faces.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];});
+      /* the face opening is painted whole; hair keeps the edge the earlier passes gave it: every face of the head that wore the hair's old paint */
+      if(name==='hair'){const os=new Set(r.faces.map(x=>x[0]));for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===cur&&!(S.keepHard&&S.keepHard[i]))S.label[i]=L;}}
+      else each(i=>{S.label[i]=L;});
+      r.region=L;r.suggest=L;
+      rt.push([name,'own paint',st.lab.map(Math.round),ref.lab.map(Math.round),+f0.z.toFixed(2),+f0.d.toFixed(1),+st.a.toFixed(1)]);
+      rep.push(`${name}: reads ${C.rgb2hex(lab2rgb(st.lab))} where its paint reads ${C.rgb2hex(lab2rgb(ref.lab))} elsewhere — given its own paint`);}
+    /* a patch on the helmet that differs from the helmet's paint in lightness alone is shine or shadow, not a second paint */
+    {const r=roles.get('helmet');if(r){const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])f(o+t);};
+      const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0;for(const [k,v] of cnt)if(v>cv){cv=v;cur=k;}
+      if(cur>=0){const main=stat(f=>each(i=>{if(S.label[i]===cur)f(i);}));
+        if(main)for(const [k,v] of cnt){const rg=S.regions[k];if(k===cur||v<0.5||!rg||rg.hair||rg.eye||rg.skin||rg.role||rg.piping)continue;
+          const q=stat(f=>each(i=>{if(S.label[i]===k)f(i);}));if(!q)continue;const s2=c=>Math.max(2.5,Math.hypot(q.sd[c],main.sd[c])/Math.SQRT2);
+          const z=Math.hypot((q.lab[1]-main.lab[1])/s2(1),(q.lab[2]-main.lab[2])/s2(2)),dab=Math.hypot(q.lab[1]-main.lab[1],q.lab[2]-main.lab[2]);
+          if(z<2&&dab<8){let n2=0;const em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
+            /* and its slivers along the helmet's edge on the same head; the eyes keep theirs */
+            const os=new Set(r.faces.map(x=>x[0]));for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!em.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=cur;n2++;}}rt.push(['helmet','shine',q.lab.map(Math.round),main.lab.map(Math.round),+z.toFixed(2),n2]);}}}}}
+    dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];
   /* the panel lists what this figure has: the lines and patches read off every piece, and a figure-type role (bands,
      caps, trunks, belt, helmet, face, eyes, hair, emblem) only when the photos read a distinct paint for it — a figure
