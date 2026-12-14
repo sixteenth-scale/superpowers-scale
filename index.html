@@ -14011,6 +14011,18 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       rep.push(`${name}: reads ${C.rgb2hex(lab2rgb(st.lab))} where its paint reads ${C.rgb2hex(lab2rgb(ref.lab))} elsewhere — given its own paint`);}
     /* the body's sculpted regions the same way: a feathered cap, a belt, an emblem and its field are each one paint. The
        region takes the paint on the figure that reads like it; with none, the paint that lives in it; else a new one */
+    /* a region's edge follows the sculpt's own parts (the areas the creases divide the surface into). A cap never reaches
+       onto a broad smooth part it barely covers (the suit under the feather tips); a belt takes in the small parts along
+       its edges (its lips, within 1 mm) and stops at the broad ones (suit above, trunks below). */
+    const snapMask=(J,mask,kind)=>{const pi=J.pi,p=S.parts[pi],n=J.n,o=J.o;S.areaC=S.areaC||{};
+      if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+      const ar=S.areaC[pi],tot=new Map(),cov=new Map();for(let t=0;t<n;t++){const a=ar[t];tot.set(a,(tot.get(a)||0)+A[o+t]);if(mask[t])cov.set(a,(cov.get(a)||0)+A[o+t]);}
+      let ch=0;
+      if(kind==='cap'){for(let t=0;t<n;t++)if(mask[t]){const a=ar[t];if(tot.get(a)>=20&&(cov.get(a)||0)<0.2*tot.get(a)){mask[t]=0;ch++;}}}
+      else{const g=pieceGeo(pi,null),dz=RULES.geo(g,S.nb[pi],Uint8Array.from(mask),1.0);for(let t=0;t<n;t++)if(!mask[t]&&dz[t]<=1.0&&tot.get(ar[t])<20){mask[t]=1;ch++;}}
+      return ch;};
+    if(!window._spcNoBodyRoles&&!window._spcNoRoleSnap)for(const [name,kind] of [['caps and chest piece','cap'],['belt','belt']]){const r=roles.get(name);if(!r)continue;let ch=0;
+      try{for(const [o,mask] of r.faces){const J=jobs.find(j=>j.o===o);if(J)ch+=snapMask(J,mask,kind);}}catch(e){console.warn('roleSnap',e);}rt.push([name,'edge to sculpted parts',ch]);}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
       const skip=new Set();if(name==='caps and chest piece')for(const en of ['emblem field','emblem']){const e=roles.get(en);if(e)for(const [o,mask] of e.faces)for(let t=0;t<mask.length;t++)if(mask[t])skip.add(o+t);}
       const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
