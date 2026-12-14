@@ -14064,9 +14064,12 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         for(let t=0;t<mask.length;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;cnt.set(l,(cnt.get(l)||0)+A[o+t]);tot+=A[o+t];}
         let maj=-1,mv=0;for(const [k,v] of cnt)if(v>mv){mv=v;maj=k;}const sv=cnt.get(suit)||0;
         if(maj<0||maj===suit||mv<0.6*tot||sv<=0||sv>=0.3*tot)continue;
-        /* never within 2 mm of the cuff: there the line between glove and sleeve was drawn by the earlier steps and stays */
-        const J=jobs.find(j=>j.o===o);if(!J)continue;const n=mask.length,g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],Uint8Array.from(mask,x=>x?0:1),2.0);let n2=0;
-        for(let t=0;t<n;t++)if(mask[t]&&S.label[o+t]===suit&&!(dz[t]<=2.0)&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=maj;n2++;}
+        /* only on sculpted parts that belong to the glove (at least half of the part lies below the cuff): the sleeve's own
+           surface reaching a little under the cuff line keeps the line the earlier steps drew */
+        const J=jobs.find(j=>j.o===o);if(!J)continue;const n=mask.length,pi=J.pi,p=S.parts[pi];S.areaC=S.areaC||{};
+        if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+        const ar=S.areaC[pi],at=new Map(),am=new Map();for(let t=0;t<n;t++){const a=ar[t];at.set(a,(at.get(a)||0)+A[o+t]);if(mask[t])am.set(a,(am.get(a)||0)+A[o+t]);}
+        let n2=0;for(let t=0;t<n;t++)if(mask[t]&&S.label[o+t]===suit&&(am.get(ar[t])||0)>=0.5*at.get(ar[t])&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=maj;n2++;}
         rt.push(['boots and gloves',J.name,'suit paint below the cuff',+sv.toFixed(1),n2]);}}
     /* a patch on the helmet that differs from the helmet's paint in lightness alone is shine or shadow, not a second paint */
     {const r=roles.get('helmet');if(r){const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])f(o+t);};
