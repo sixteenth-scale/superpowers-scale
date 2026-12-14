@@ -10044,6 +10044,7 @@ async function run(){S.patterned=false;
   S.near=new Float32Array(S.nFaces).fill(1e9);raws.forEach((r,pi)=>{if(r&&r.near)S.near.set(r.near,S.offs[pi]);});
   S.photoRaw=null;S.seen=null;S.photoSeen=null;S.photoTrue=null;
   if(photoOnly||(S.colored&&S.images.length)){logS(photoOnly?"Painting your photos onto the figure…":"Reading your photos beside the colored model…");await tick();const pr=await photoProject(S.images,fig,active,parted?regM:null);
+    if(window._spcStopAfterPhoto){window._spcPhotoDone=true;throw new Error('stopped after photos (test hook)');}
     if(photoOnly){S.seen=S.photoSeen||null;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)if(pr[(o+t)*3]>=0){for(let k=0;k<3;k++)S.raw[(o+t)*3+k]=pr[(o+t)*3+k];}}}
     else S.photoRaw=pr; /* kept for the vote after the colored model has set the paint */}
   const act=new Uint8Array(S.nFaces);active.forEach(pi=>act.fill(1,S.offs[pi],S.offs[pi]+S.parts[pi].m.f.length/3));
@@ -13053,13 +13054,29 @@ async function photoProject(files,fig,active,regM){
     return cmaps[pIdx][j];};
   /* a view: front/back (axis y) or side (axis x). For a face: where it lands across, its depth, how squarely it faces the camera */
   const geos=active.map(pi=>pieceGeo(pi,regM));
-  const viewOf=(axis,d)=>{if(axis==="y")return {V:views[d],h:(X,Y)=>X,dp:(X,Y)=>-Y*d,cs:(g,t)=>g.fn[t*3+1]*d};
-    const V=figViewSide(fv,d);return {V,h:(X,Y)=>d*Y,dp:(X,Y)=>-d*X,cs:(g,t)=>g.fn[t*3]*d};};
-  const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
+  const viewOf=(axis,d)=>{if(axis==="y")return {key:"y"+d,V:views[d],h:(X,Y)=>X,dp:(X,Y)=>-Y*d,cs:(g,t)=>g.fn[t*3+1]*d};
+    const V=figViewSide(fv,d);return {key:"x"+d,V,h:(X,Y)=>d*Y,dp:(X,Y)=>-d*X,cs:(g,t)=>g.fn[t*3]*d};};
+  /* box to box is only the first guess: a wing tip or a raised arm that differs between the photo and the model moves the
+     box and with it every color on the body. The photo is then slid and scaled (a few percent) to where its outline
+     covers the model's outline best. */
+  const fitC=new Map(),fitOf=(pIdx,vw,key)=>{const kk=pIdx+':'+key;if(fitC.has(kk))return fitC.get(kk);const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2,cyR=(V.fy0+V.fy1)/2;
+    let fit={k:1,ox:0,oy:0};
+    if(!window._spcNoPhotoFit){const st=3,pts=[];for(let y=0;y<V.RH;y+=st)for(let x=0;x<V.RW;x+=st)pts.push(x,y,V.dep[y*V.RW+x]<Infinity?1:0);
+      let nIn=0;for(let i=2;i<pts.length;i+=3)nIn+=pts[i];
+      /* overlap of the two outlines: model points that land on the photo's figure, less model background that does */
+      const score=(k,ox,oy)=>{let hit=0,fa=0;for(let i=0;i<pts.length;i+=3){const x=Math.round(pcx+(pts[i]-fcx)*s*k+ox),y=Math.round(py0+((pts[i+1]-cyR)*k+cyR-V.fy0)*s+oy);const f=(x>=0&&y>=0&&x<ph.W&&y<ph.H)?ph.fg[y*ph.W+x]:0;if(pts[i+2])hit+=f;else fa+=f;}return (hit-fa)/Math.max(1,nIn);};
+      let b=[1,0,0],bs=score(1,0,0);const s0=bs,R=Math.round(0.03*ph.H);
+      for(const k of [0.94,0.96,0.98,1,1.02,1.04,1.06])for(let oy=-R;oy<=R;oy+=4)for(let ox=-R;ox<=R;ox+=4){const v=score(k,ox,oy);if(v>bs+1e-6){bs=v;b=[k,ox,oy];}}
+      {const [k0,x0,y0]=b;for(const k of [k0-0.01,k0,k0+0.01])for(let oy=y0-3;oy<=y0+3;oy++)for(let ox=x0-3;ox<=x0+3;ox++){const v=score(k,ox,oy);if(v>bs+1e-6){bs=v;b=[k,ox,oy];}}}
+      /* only a fit that is clearly better than the box is taken */
+      if(bs>s0+0.004)fit={k:b[0],ox:b[1],oy:b[2]};
+      const dbg=(window._spcDbg=window._spcDbg||{});(dbg.photoFit=dbg.photoFit||[]).push([ph.name,key,+s0.toFixed(3),+bs.toFixed(3),b[0],b[1],b[2],+(s).toFixed(2)]);}
+    fit.cyR=cyR;fitC.set(kk,fit);return fit;};
+  const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;const ft=fitOf(pIdx,vw,vw.key);
     for(const g of geos){const o=S.offs[g.pi];
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
-        const x=Math.round(pcx+(V.sx(H)-fcx)*s),y=Math.round(py0+(V.sy(Z)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
+        const x=Math.round(pcx+(V.sx(H)-fcx)*s*ft.k+ft.ox),y=Math.round(py0+((V.sy(Z)-ft.cyR)*ft.k+ft.cyR-V.fy0)*s+ft.oy);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
         const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
