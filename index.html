@@ -10042,9 +10042,9 @@ async function run(){S.patterned=false;
   rebuildIndex();S.areaC={};
   S.raw=new Float32Array(S.nFaces*3).fill(0.8);raws.forEach((r,pi)=>{if(r)S.raw.set(r.rgb,S.offs[pi]*3);});
   S.near=new Float32Array(S.nFaces).fill(1e9);raws.forEach((r,pi)=>{if(r&&r.near)S.near.set(r.near,S.offs[pi]);});
-  S.photoRaw=null;
+  S.photoRaw=null;S.seen=null;
   if(photoOnly||(S.colored&&S.images.length)){logS(photoOnly?"Painting your photos onto the figure…":"Reading your photos beside the colored model…");await tick();const pr=await photoProject(S.images,fig,active,parted?regM:null);
-    if(photoOnly){for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)if(pr[(o+t)*3]>=0)for(let k=0;k<3;k++)S.raw[(o+t)*3+k]=pr[(o+t)*3+k];}}
+    if(photoOnly){S.seen=new Uint8Array(S.nFaces);for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)if(pr[(o+t)*3]>=0){S.seen[o+t]=1;for(let k=0;k<3;k++)S.raw[(o+t)*3+k]=pr[(o+t)*3+k];}}}
     else S.photoRaw=pr; /* kept for the vote after the colored model has set the paint */}
   const act=new Uint8Array(S.nFaces);active.forEach(pi=>act.fill(1,S.offs[pi],S.offs[pi]+S.parts[pi].m.f.length/3));
   /* faces with no matching surface on the figure (cut faces, joints, hip tops, sockets) are hidden:
@@ -10361,6 +10361,10 @@ async function run(){S.patterned=false;
     /* and below the glove or boot rim it is all glove or boot (a hole of suit paint there is a blemish) */
     if(S.below)for(const pi in S.below){const bl=S.below[pi],bp=S.belowP&&S.belowP[pi],o=S.offs[pi];if(!bl||bp==null)continue;for(let t=0;t<bl.length;t++)if(bl[t]&&S.label[o+t]>=0&&S.label[o+t]!==bp&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=bp;nr++;}}
     (window._spcDbg=window._spcDbg||{}).lineFix=nr;}
+  /* one color per sculpted part, from the evidence of the faces that were seen */
+  const lkLine=(pi,t)=>{const F=S.lineF&&S.lineF[pi];return !!(F&&((F.ok&&F.ok[t])||(F.bl&&F.bl[t])));};
+  if(!window._spcNoAreaVote&&!S.patterned){try{logS("Giving each sculpted part one color…");await tick();const r=areaVote(active,hid,lkLine);
+      (window._spcDbg=window._spcDbg||{}).areaVote=r;log(`Sculpted parts: ${r.areas} decided by what was seen of them, ${r.moved} faces repainted to match.`);}catch(e){console.warn('areaVote',e);}}
   /* last placement step: every line that has a crease in reach sits in it, groove before ridge */
   if(!window._spcNoSeat){try{logS("Seating the color lines in the sculpt's creases…");await tick();
       const lk=(pi,t)=>{const F=S.lineF&&S.lineF[pi];return !!(F&&F.ok&&F.ok[t]);};
@@ -12220,7 +12224,7 @@ function hiddenToAreas(active,hid){let on=0,off=0;
    the leg, the top of a boot, a sleeve edge) is a ring of strongly bent faces; a minimum cut through a wide band
    around the current border, where cutting along bent faces is almost free and cutting smooth surface is dear,
    lands the border on that ring if there is one, or on the shortest smooth line if there isn't */
-window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;}};
+window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;}};
 /* Where the color lines sit on the sculpt. A crease is an edge whose faces turn 15 degrees or more; it is a groove when
    the neighbor's center rises above this face's plane. Counted on faces people see. */
 function lineScore(active,hid){let tot=0,on=0,gr=0;const per={};
@@ -12231,6 +12235,33 @@ function lineScore(active,hid){let tot=0,on=0,gr=0;const per={};
         if(c<0.9659){o0+=len;if((g.c[u*3]-g.c[t*3])*g.fn[t*3]+(g.c[u*3+1]-g.c[t*3+1])*g.fn[t*3+1]+(g.c[u*3+2]-g.c[t*3+2])*g.fn[t*3+2]>0)g0+=len;}}}
     per[S.parts[pi].name]=[+t0.toFixed(1),t0?+(o0/t0).toFixed(3):0,o0?+(g0/o0).toFixed(3):0];tot+=t0;on+=o0;gr+=g0;}
   return {line:+tot.toFixed(1),onCrease:tot?+(on/tot).toFixed(3):0,groove:on?+(gr/on).toFixed(3):0,per};}
+/* One color per sculpted part. Each sculpted area (the sculpt's own creases bound it) votes with the color evidence of
+   the faces that were actually seen; when 60% of it agrees, the area takes that paint - except faces where the paint so
+   far and the evidence both say another color (a drawn detail: an eye, a stripe, an emblem). Unseen and hidden faces of
+   a decided area follow it. Areas nobody saw keep what the rules gave them. */
+function areaVote(active,hid,lock){let moved=0,areas=0;const R=S.regions,rl=R.map(r=>C.lab(...r.rgb));
+  const tot=new Float64Array(R.length);for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l>=0)tot[l]+=S.area[i];}
+  const live=[];for(let k=0;k<R.length;k++)if(tot[k]>0)live.push(k);if(live.length<2)return {moved,areas};
+  const thr=+(window._spcVoteShare||0.6);
+  for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3;
+    /* not the head: hair and skin are shaded so strongly that a highlight in the hair reads as skin and a shadow as black;
+       the head keeps its own rules */
+    if(/head/i.test(p.name))continue;
+    if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+    const ar=S.areaC[pi],near=new Int32Array(n),seen=new Uint8Array(n);
+    for(let t=0;t<n;t++){const i=o+t;seen[t]=(!hid[i]&&(!S.seen||S.seen[i]))?1:0;if(!seen[t]){near[t]=-1;continue;}
+      const l=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);let b=-1,bd=Infinity;for(const k of live){const m=rl[k],d=(l[0]-m[0])**2+(l[1]-m[1])**2+(l[2]-m[2])**2;if(d<bd){bd=d;b=k;}}near[t]=b;}
+    const votes=new Map();
+    for(let t=0;t<n;t++){if(!seen[t])continue;let q=votes.get(ar[t]);if(!q){q=new Map();votes.set(ar[t],q);}q.set(near[t],(q.get(near[t])||0)+S.area[o+t]);}
+    const win=new Map();
+    for(const [a,q] of votes){let sum=0,b=-1,bv=0;for(const [k,v] of q){sum+=v;if(v>bv){bv=v;b=k;}}if(sum>=0.5&&bv>=thr*sum)win.set(a,b);}
+    for(let t=0;t<n;t++){const W=win.get(ar[t]);if(W===undefined)continue;const i=o+t,cur=S.label[i];if(cur===W||cur<0)continue;
+      if((S.keepHard&&S.keepHard[i])||(lock&&lock(pi,t)))continue;
+      if(R[cur]&&R[cur].hair)continue;
+      if(seen[t]&&cur===near[t])continue;      /* paint and evidence agree on something else: a detail, leave it */
+      S.label[i]=W;moved++;}
+    areas+=win.size;}
+  return {moved,areas};}
 /* Seat the lines: wherever a crease runs within D of a color line, the line moves into it - and into the groove at the
    foot of a raised part rather than onto its ridge. A line with no crease in reach stays where it is. */
 function seatLines(active,hid,D,lock){D=D||0.7;let moved=0,pairsDone=0;const dw=+(window._spcSeatW||0.25);
