@@ -355,9 +355,9 @@ async function run(){S.patterned=false;
   rebuildIndex();S.areaC={};
   S.raw=new Float32Array(S.nFaces*3).fill(0.8);raws.forEach((r,pi)=>{if(r)S.raw.set(r.rgb,S.offs[pi]*3);});
   S.near=new Float32Array(S.nFaces).fill(1e9);raws.forEach((r,pi)=>{if(r&&r.near)S.near.set(r.near,S.offs[pi]);});
-  S.photoRaw=null;S.seen=null;
+  S.photoRaw=null;S.seen=null;S.photoSeen=null;S.photoTrue=null;
   if(photoOnly||(S.colored&&S.images.length)){logS(photoOnly?"Painting your photos onto the figure…":"Reading your photos beside the colored model…");await tick();const pr=await photoProject(S.images,fig,active,parted?regM:null);
-    if(photoOnly){S.seen=new Uint8Array(S.nFaces);for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)if(pr[(o+t)*3]>=0){S.seen[o+t]=1;for(let k=0;k<3;k++)S.raw[(o+t)*3+k]=pr[(o+t)*3+k];}}}
+    if(photoOnly){S.seen=S.photoSeen||null;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)if(pr[(o+t)*3]>=0){for(let k=0;k<3;k++)S.raw[(o+t)*3+k]=pr[(o+t)*3+k];}}}
     else S.photoRaw=pr; /* kept for the vote after the colored model has set the paint */}
   const act=new Uint8Array(S.nFaces);active.forEach(pi=>act.fill(1,S.offs[pi],S.offs[pi]+S.parts[pi].m.f.length/3));
   /* faces with no matching surface on the figure (cut faces, joints, hip tops, sockets) are hidden:
@@ -3351,7 +3351,7 @@ async function photoProject(files,fig,active,regM){
   const use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
   /* side photos (left / right in the name) come after front and back, which tell which side each one shows */
   const sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
-  const rgb=new Float32Array(S.nFaces*3).fill(-1),wt=new Float32Array(S.nFaces);let pal=null;try{pal=await photoPalette(files);}catch(e){}
+  const rgb=new Float32Array(S.nFaces*3).fill(-1),tru=new Float32Array(S.nFaces*3).fill(-1),wt=new Float32Array(S.nFaces);let pal=null;try{pal=await photoPalette(files);}catch(e){}
   /* each photo pixel read as a paint. Glare on a gloss black reads as a gray paint (silver): a gray patch that is
      mostly ringed by black, within a few percent of the photo, is the black's glare. A silver belt is wide and stays */
   const cmaps=photos.map(()=>null);
@@ -3375,7 +3375,7 @@ async function photoProject(files,fig,active,regM){
         const x=Math.round(pcx+(V.sx(H)-fcx)*s),y=Math.round(py0+(V.sy(Z)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
         const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
-        wt[o+t]=cs;for(let k=0;k<3;k++)rgb[(o+t)*3+k]=c[k];}}
+        wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
     await tick();return n?agree/n:0;};
   if(pal&&pal.classify)for(let i=0;i<photos.length;i++){classOf(i,0);await tick();}
   for(const [pIdx,d] of use)await paint(pIdx,viewOf("y",d),false);
@@ -3383,6 +3383,8 @@ async function photoProject(files,fig,active,regM){
   const sideUse=[];for(const i of sides){const a=await paint(i,viewOf("x",1),true),b=await paint(i,viewOf("x",-1),true);sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
   (window._spcDbg=window._spcDbg||{}).sides=sideUse.map(([i,d,a])=>photos[i].name+":"+d+":"+a.toFixed(2));
   if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,viewOf("x",d),false);
+  /* what a photo really saw, and the photo's own color there (not the palette color): kept for the per-area vote */
+  S.photoSeen=Uint8Array.from(wt,w=>w>0?1:0);S.photoTrue=tru;S.photoWt=wt;
   /* unseen faces: the nearest seen face's color */
   for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi],q=[];for(let t=0;t<n;t++)if(rgb[(o+t)*3]>=0)q.push(t);
     for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u2=nb[t*3+e];if(u2<0||rgb[(o+u2)*3]>=0)continue;for(let k=0;k<3;k++)rgb[(o+u2)*3+k]=rgb[(o+t)*3+k];q.push(u2);}}}
