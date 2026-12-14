@@ -356,7 +356,7 @@ async function run(){S.patterned=false;
   S.raw=new Float32Array(S.nFaces*3).fill(0.8);raws.forEach((r,pi)=>{if(r)S.raw.set(r.rgb,S.offs[pi]*3);});
   S.near=new Float32Array(S.nFaces).fill(1e9);raws.forEach((r,pi)=>{if(r&&r.near)S.near.set(r.near,S.offs[pi]);});
   S.photoRaw=null;S.seen=null;S.photoSeen=null;S.photoTrue=null;
-  if(photoOnly||(S.colored&&S.images.length)){logS(photoOnly?"Painting your photos onto the figure…":"Reading your photos beside the colored model…");await tick();const pr=await photoProject(S.images,fig,active,parted?regM:null);
+  if(photoOnly||(S.colored&&S.images.length)){logS(photoOnly?"Painting your photos onto the figure…":"Reading your photos beside the colored model…");await tick();S.photoOnlyRun=!!photoOnly;const pr=await photoProject(S.images,fig,active,parted?regM:null);
     if(window._spcStopAfterPhoto){window._spcPhotoDone=true;throw new Error('stopped after photos (test hook)');}
     if(photoOnly){S.seen=S.photoSeen||null;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)if(pr[(o+t)*3]>=0){for(let k=0;k<3;k++)S.raw[(o+t)*3+k]=pr[(o+t)*3+k];}}}
     else S.photoRaw=pr; /* kept for the vote after the colored model has set the paint */}
@@ -2312,7 +2312,7 @@ function grayShine(active){let n1=0;const pl=S.regions.map(r=>C.lab(...r.rgb)),g
    which never touch the band, stay glove. */
 function gloveTrim(active,regM){const rep=[];
   for(const pi of active){if(!/(^|[^a-z])(arm|glove)([^a-z]|$)/i.test(S.parts[pi].name))continue; /* whole word: "Starman" holds "arm" */
-    const g=pieceGeo(pi,null),gf=pieceGeo(pi,regM),o=S.offs[pi],n=g.n,nb=S.nb[pi],A=S.area;
+    const g=pieceGeo(pi,null),gf=pieceGeo(pi,regM),o=S.offs[pi],n=g.n,nb=S.nb[pi],A=S.area,was=S.label.slice(o,o+n);
     let z0=Infinity,z1=-Infinity;for(let t=0;t<n;t++){z0=Math.min(z0,gf.c[t*3+2]);z1=Math.max(z1,gf.c[t*3+2]);}
     const lo=new Map();for(let t=0;t<n;t++)if(gf.c[t*3+2]<z0+0.1*(z1-z0))lo.set(S.label[o+t],(lo.get(S.label[o+t])||0)+A[o+t]);
     let B=-1,bv=0;for(const [L,x] of lo)if(x>bv){bv=x;B=L;}if(B<0)continue;
@@ -2345,6 +2345,9 @@ function gloveTrim(active,regM){const rep=[];
     /* close the strip: glove faces held between strip faces join it; lone strip faces go back */
     for(let it=0;it<3;it++){const add=[];for(let t=0;t<n;t++){if(S.label[o+t]!==B)continue;let c2=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&S.label[o+u]===G)c2++;}if(c2>=2)add.push(t);}
       for(const t of add)S.label[o+t]=G;ch+=add.length;}
+    /* piping is narrow: strips that would take over a third of the glove are the glove's own swell, not trim — left as it was */
+    {let aB=0,aCh=0;for(let t=0;t<n;t++){if(was[t]===B){aB+=A[o+t];if(S.label[o+t]!==B)aCh+=A[o+t];}}
+      if(aCh>0.35*aB){for(let t=0;t<n;t++)S.label[o+t]=was[t];rep.push(S.parts[pi].name.replace(/^.*?_\d+_/,"")+" strips too wide ("+(100*aCh/aB).toFixed(0)+"%), left");continue;}}
     rep.push(S.parts[pi].name.replace(/^.*?_\d+_/,"")+" strips"+kept+" ch"+ch);}
   (window._spcDbg=window._spcDbg||{}).glove=rep;}
 /* left/right twins (arms, wings, gloves...) are mirror images: they must wear the same colors in the same
@@ -3374,7 +3377,8 @@ async function photoProject(files,fig,active,regM){
      covers the model's outline best. */
   const fitC=new Map(),fitOf=(pIdx,vw,key)=>{const kk=pIdx+':'+key;if(fitC.has(kk))return fitC.get(kk);const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2,cyR=(V.fy0+V.fy1)/2;
     let fit={k:1,ox:0,oy:0};
-    if(!window._spcNoPhotoFit){const st=3,pts=[];for(let y=0;y<V.RH;y+=st)for(let x=0;x<V.RW;x+=st)pts.push(x,y,V.dep[y*V.RW+x]<Infinity?1:0);
+    /* only when the photos are the color source: beside a colored model they are a second opinion, lined up piece by piece later */
+    if(!window._spcNoPhotoFit&&S.photoOnlyRun){const st=3,pts=[];for(let y=0;y<V.RH;y+=st)for(let x=0;x<V.RW;x+=st)pts.push(x,y,V.dep[y*V.RW+x]<Infinity?1:0);
       let nIn=0;for(let i=2;i<pts.length;i+=3)nIn+=pts[i];
       /* overlap of the two outlines: model points that land on the photo's figure, less model background that does */
       const score=(k,ox,oy)=>{let hit=0,fa=0;for(let i=0;i<pts.length;i+=3){const x=Math.round(pcx+(pts[i]-fcx)*s*k+ox),y=Math.round(py0+((pts[i+1]-cyR)*k+cyR-V.fy0)*s+oy);const f=(x>=0&&y>=0&&x<ph.W&&y<ph.H)?ph.fg[y*ph.W+x]:0;if(pts[i+2])hit+=f;else fa+=f;}return (hit-fa)/Math.max(1,nIn);};
@@ -3385,25 +3389,11 @@ async function photoProject(files,fig,active,regM){
       if(bs>s0+0.004)fit={k:b[0],ox:b[1],oy:b[2]};
       const dbg=(window._spcDbg=window._spcDbg||{});(dbg.photoFit=dbg.photoFit||[]).push([ph.name,key,+s0.toFixed(3),+bs.toFixed(3),b[0],b[1],b[2],+(s).toFixed(2)]);}
     fit.cyR=cyR;fitC.set(kk,fit);return fit;};
-  /* then each piece on its own: a head or an arm never sits in the photo exactly as on the model. The piece is slid (up to
-     about 2 mm) to where the part of the figure's outline it owns lands on the photo's outline */
-  const nudgeC=new Map(),nudgeOf=(pIdx,vw,g,ft)=>{const kk=pIdx+':'+vw.key+':'+g.pi;if(nudgeC.has(kk))return nudgeC.get(kk);let r=[0,0];
-    if(!window._spcNoPieceFit){const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2,pts=[];
-      for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(Math.abs(cs)>0.35)continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
-        if(rx<2||ry<2||rx>=V.RW-2||ry>=V.RH-2||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+2)continue;let edge=false;for(let dy=-2;dy<=2&&!edge;dy++)for(let dx=-2;dx<=2;dx++)if(V.dep[(ry+dy)*V.RW+rx+dx]===Infinity){edge=true;break;}
-        if(edge)pts.push(pcx+(V.sx(H)-fcx)*s*ft.k+ft.ox,py0+((V.sy(Z)-ft.cyR)*ft.k+ft.cyR-V.fy0)*s+ft.oy);}
-      const np=pts.length/2,st=Math.max(1,Math.floor(np/400));
-      if(np>=40){const R=Math.round(2*s*Math.abs(V.sy(0)-V.sy(1))),err=(dx,dy)=>{let e=0,m=0;for(let i=0;i<np;i+=st){const x=Math.round(pts[i*2]+dx),y=Math.round(pts[i*2+1]+dy);e+=(x<1||y<1||x>=ph.W-1||y>=ph.H-1)?12:Math.min(12,ph.dt[y*ph.W+x]);m++;}return e/m;};
-        let be=err(0,0);const e0=be;for(let dy=-R;dy<=R;dy+=2)for(let dx=-R;dx<=R;dx+=2){const e=err(dx,dy)+0.03*Math.hypot(dx,dy);if(e<be-1e-6){be=e;r=[dx,dy];}}
-        /* only a clear gain moves a piece */
-        if(!(be<e0-0.5))r=[0,0];
-        const dbg=(window._spcDbg=window._spcDbg||{});(dbg.pieceFit=dbg.pieceFit||[]).push([S.parts[g.pi].name,vw.key,np,+e0.toFixed(2),+be.toFixed(2),r[0],r[1]]);}}
-    nudgeC.set(kk,r);return r;};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;const ft=fitOf(pIdx,vw,vw.key);
-    for(const g of geos){const o=S.offs[g.pi],nd=nudgeOf(pIdx,vw,g,ft);
+    for(const g of geos){const o=S.offs[g.pi];
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
-        const x=Math.round(pcx+(V.sx(H)-fcx)*s*ft.k+ft.ox+nd[0]),y=Math.round(py0+((V.sy(Z)-ft.cyR)*ft.k+ft.cyR-V.fy0)*s+ft.oy+nd[1]);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
+        const x=Math.round(pcx+(V.sx(H)-fcx)*s*ft.k+ft.ox),y=Math.round(py0+((V.sy(Z)-ft.cyR)*ft.k+ft.cyR-V.fy0)*s+ft.oy);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
         const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
