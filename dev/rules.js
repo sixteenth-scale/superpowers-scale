@@ -354,6 +354,14 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       r.prev=r.faces.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];});
       let n2=0;each(i=>{if(S.label[i]!==T&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}});r.region=T;r.suggest=T;
       rt.push([name,how,st.lab.map(Math.round),info,+st.a.toFixed(1),n2,T]);rep.push(`${name}: one paint (${how}), ${n2} faces repainted`);}
+    /* a glove or a boot does not wear the sleeve's color: below its cuff, patches of the suit's paint (a hand photographed
+       against the thigh reads the thigh) take the paint most of that glove or boot wears. Trim in any other paint stays. */
+    if(!window._spcNoGloveSuit&&suit>=0){const r=roles.get('boots and gloves');if(r)for(const [o,mask] of r.faces){const cnt=new Map();let tot=0;
+        for(let t=0;t<mask.length;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;cnt.set(l,(cnt.get(l)||0)+A[o+t]);tot+=A[o+t];}
+        let maj=-1,mv=0;for(const [k,v] of cnt)if(v>mv){mv=v;maj=k;}const sv=cnt.get(suit)||0;
+        if(maj<0||maj===suit||mv<0.6*tot||sv<=0||sv>=0.3*tot)continue;
+        let n2=0;for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=maj;n2++;}
+        const J=jobs.find(j=>j.o===o);rt.push(['boots and gloves',J?J.name:'','suit paint below the cuff',+sv.toFixed(1),n2]);}}
     /* a patch on the helmet that differs from the helmet's paint in lightness alone is shine or shadow, not a second paint */
     {const r=roles.get('helmet');if(r){const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])f(o+t);};
       const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0;for(const [k,v] of cnt)if(v>cv){cv=v;cur=k;}
