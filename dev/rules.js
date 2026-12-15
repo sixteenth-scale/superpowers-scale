@@ -275,9 +275,10 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
   if(!window._spcNoRoleTrue){try{
     const ev=(S.photoTrue&&S.seen&&S.seen===S.photoSeen)?S.photoTrue:S.raw,sn=S.seen,inRole=new Uint8Array(S.nFaces),rt=[];
     const wmed=(x,w,ix)=>{ix.sort((a,b)=>x[a]-x[b]);let tot=0;for(const i of ix)tot+=w[i];let c=0;for(const i of ix){c+=w[i];if(c>=tot/2)return x[i];}return 0;};
-    const stat=each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
+    const statOf=(ev,sn)=>each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
       if(!w.length)return null;const ix=()=>Array.from(w.keys()),m=[wmed(L,w,ix()),wmed(a,w,ix()),wmed(b,w,ix())],sd=[L,a,b].map((x,k)=>1.4826*wmed(x.map(v=>Math.abs(v-m[k])),w,ix()));
       let ar=0;for(const v of w)ar+=v;return {lab:m,sd,a:ar};};
+    const stat=statOf(ev,sn);
     const far=(x,y)=>{const s=k=>Math.max(2.5,Math.hypot(x.sd[k],y.sd[k])/Math.SQRT2);
       const z=Math.hypot((x.lab[0]-y.lab[0])/(2*Math.max(5,s(0))),(x.lab[1]-y.lab[1])/s(1),(x.lab[2]-y.lab[2])/s(2)),d=Math.hypot(0.5*(x.lab[0]-y.lab[0]),x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);return {z,d,far:z>=2&&d>=6};};
     const lab2rgb=l=>{const fy=(l[0]+16)/116,fx=fy+l[1]/500,fz=fy-l[2]/200,f=t=>t>6/29?t*t*t:3*(6/29)*(6/29)*(t-4/29),X=0.95047*f(fx),Y=f(fy),Z=1.08883*f(fz);
@@ -322,15 +323,22 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
     if(!window._spcNoBodyRoles&&!window._spcNoRoleSnap)for(const [name,kind] of [['caps and chest piece','cap'],['belt','belt']]){const r=roles.get(name);if(!r)continue;let ch=0;
       try{for(const [o,mask] of r.faces){const J=jobs.find(j=>j.o===o);if(J)ch+=snapMask(J,mask,kind);}}catch(e){console.warn('roleSnap',e);}rt.push([name,'edge to sculpted parts',ch]);}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
+      /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
+         are two answers, and read together the bigger one hid the smaller */
+      const armF=r.faces.filter(([o])=>{const J=jobs.find(j=>j.o===o);return J&&/(^|[^a-z])arm([^a-z]|$)/i.test(J.name);}),restF=r.faces.filter(x=>!armF.includes(x));
+      const groups=name==='caps and chest piece'&&armF.length&&restF.length&&!window._spcNoCapSplit?[restF,armF]:[r.faces];let prev0=null;
+      for(const F_ of groups){
       const skip=new Set();if(name==='caps and chest piece')for(const en of ['emblem field','emblem']){const e=roles.get(en);if(e)for(const [o,mask] of e.faces)for(let t=0;t<mask.length;t++)if(mask[t])skip.add(o+t);}
-      const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
+      const each=f=>{for(const [o,mask] of F_)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
       const st=stat(each);if(!st||st.a<minA){rt.push([name,'unseen']);continue;}
       const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0,ct=0;for(const [k,v] of cnt){ct+=v;if(v>cv){cv=v;cur=k;}}
       if(cur<0)continue;inRole.fill(0);each(i=>{inRole[i]=1;});regStat.clear();
       /* only a region that reads plainly unlike what its pieces mostly wear is a part of its own: relief on a plain suit stays the suit */
-      let plain=false;{const os=new Set(r.faces.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
-        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);}
-      let T=-1,bd=Infinity,info=null;if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
+      let plain=false,toSur=-1;{const os=new Set(F_.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
+        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);
+        /* it reads like what its pieces mostly wear, yet wears a paint that reads plainly otherwise: it takes the pieces' paint */
+        if(plain&&q&&sur!==cur){const qc=ofReg(cur);if(qc&&gap(st,qc)&&!far(st,q).far)toSur=sur;}}
+      let T=-1,bd=Infinity,info=null;if(toSur>=0){T=toSur;plain=false;}else if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
       let how='reads like a paint on the figure';
       if(T<0){const q=ofReg(cur);if(!q||q.a<0.25*st.a){T=cur;how='its own paint';}
         else{T=S.regions.length;S.regions.push({id:T,rgb:lab2rgb(st.lab),fil:-1,area:0,dE:0,patch:false,role:name});how='new paint';}}
@@ -338,7 +346,7 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       /* the photos can sit a little off the sculpt: a color seen on and right around the region (within 3 mm) that none of
          the paints bordering it explains is the region's own color, displaced by the fit */
       if(T===cur&&name!=='caps and chest piece'){try{const zone=[];
-        for(const J of jobs){const pr=r.faces.find(x=>x[0]===J.o);if(!pr)continue;const g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],pr[1],3.0);for(let t=0;t<J.n;t++){const i=J.o+t;if(dz[t]<=3.0&&!hid[i]&&(!sn||sn[i]))zone.push(i);}}
+        for(const J of jobs){const pr=F_.find(x=>x[0]===J.o);if(!pr)continue;const g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],pr[1],3.0);for(let t=0;t<J.n;t++){const i=J.o+t;if(dz[t]<=3.0&&!hid[i]&&(!sn||sn[i]))zone.push(i);}}
         const inZ=new Uint8Array(S.nFaces);let za=0;const zc=new Map();for(const i of zone){inZ[i]=1;za+=A[i];const l=S.label[i];if(l>=0)zc.set(l,(zc.get(l)||0)+A[i]);}
         const bord=[];for(const [k,v] of zc)if(v>=0.1*za){const q=stat(f=>{for(const J of jobs)for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!inZ[i])f(i);}});if(q&&q.a>=5)bord.push(q);}
         if(bord.length){const zf=(i,q)=>{const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);return Math.hypot((l[0]-q.lab[0])/(2*Math.max(5,q.sd[0])),(l[1]-q.lab[1])/Math.max(2.5,q.sd[1]),(l[2]-q.lab[2])/Math.max(2.5,q.sd[2]));};
@@ -351,9 +359,19 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             if(T2<0){T2=S.regions.length;S.regions.push({id:T2,rgb:lab2rgb(os.lab),fil:-1,area:0,dE:0,patch:false,role:name});}
             T=T2;how='its color seen beside it';made[made.length-1]={L:T,st:os};info=[os.lab.map(Math.round),+os.a.toFixed(1)];}}}catch(e){console.warn('roleZone',e);}}
       if(T===cur&&(plain||cv>=0.97*ct)){rt.push([name,plain?'reads like its surroundings':'as painted',st.lab.map(Math.round),info]);continue;}
-      r.prev=r.faces.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];});
-      let n2=0;each(i=>{if(S.label[i]!==T&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}});r.region=T;r.suggest=T;
+      prev0=(prev0||[]).concat(F_.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];}));r.prev=prev0;
+      let n2=0;
+      if(toSur>=0){ /* the part's outline here is a guess from its shape: the paint goes on whole sculpted parts that lie mostly in it and read like it */
+        for(const [o,mask] of F_){const J=jobs.find(j=>j.o===o);if(!J)continue;const pi=J.pi,p=S.parts[pi],n=mask.length;S.areaC=S.areaC||{};
+          if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+          const ar=S.areaC[pi],tot=new Map(),cov=new Map(),mem=new Map();for(let t=0;t<n;t++){const a=ar[t];if(a<0)continue;tot.set(a,(tot.get(a)||0)+A[o+t]);if(mask[t]&&!skip.has(o+t))cov.set(a,(cov.get(a)||0)+A[o+t]);let m=mem.get(a);if(!m){m=[];mem.set(a,m);}m.push(o+t);}
+          for(const [a,c] of cov){const ta=tot.get(a);if(c<0.3*ta)continue;const m=mem.get(a),q=stat(f=>{for(const i of m)f(i);});
+            if(q&&q.a>=2?far(q,st).far:c<0.6*ta)continue;
+            for(const i of m)if(S.label[i]!==T&&!hid[i]&&!skip.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}}}
+        how='reads like its pieces';}
+      else each(i=>{if(S.label[i]!==T&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}});r.region=T;r.suggest=T;
       rt.push([name,how,st.lab.map(Math.round),info,+st.a.toFixed(1),n2,T]);rep.push(`${name}: one paint (${how}), ${n2} faces repainted`);}
+      if(groups.length>1&&r.prev){/* undo data covers every part of the role */}}
     /* a glove or a boot does not wear the sleeve's color: below its cuff, patches of the suit's paint (a hand photographed
        against the thigh reads the thigh) take the paint most of that glove or boot wears. Trim in any other paint stays. */
     if(!window._spcNoGloveSuit&&suit>=0){const r=roles.get('boots and gloves');if(r)for(const [o,mask] of r.faces){const cnt=new Map();let tot=0;
@@ -376,7 +394,23 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
           const z=Math.hypot((q.lab[1]-main.lab[1])/s2(1),(q.lab[2]-main.lab[2])/s2(2)),dab=Math.hypot(q.lab[1]-main.lab[1],q.lab[2]-main.lab[2]);
           if(z<2&&dab<8){let n2=0;const em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
             /* and its slivers along the helmet's edge on the same head; the eyes keep theirs */
-            const os=new Set(r.faces.map(x=>x[0]));for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!em.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=cur;n2++;}}rt.push(['helmet','shine',q.lab.map(Math.round),main.lab.map(Math.round),+z.toFixed(2),n2]);}}}}}
+            const os=new Set(r.faces.map(x=>x[0]));for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!em.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=cur;n2++;}}rt.push(['helmet','shine',q.lab.map(Math.round),main.lab.map(Math.round),+z.toFixed(2),n2]);}}
+        /* a patch of another paint on the helmet that the photos show in the helmet's own color (a colored model can carry
+           a marking the figure does not have: a second visor on the back of the head) takes the helmet's paint. It must read
+           like the helmet and plainly unlike the paint it wears elsewhere on the figure. */
+        /* (read from the photos themselves, also when a colored model supplies the paint) */
+        if(main&&!window._spcNoHelmetPatch&&S.photoTrue&&S.photoSeen){const statP=statOf(S.photoTrue,S.photoSeen),mainP=statP(f=>each(i=>{if(S.label[i]===cur)f(i);}));if(mainP){const os=new Set(r.faces.map(x=>x[0])),em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
+          const own=new Map(),ownOf=k=>{if(!own.has(k))own.set(k,statP(f=>{for(const J of jobs)if(!os.has(J.o))for(let t=0;t<J.n;t++)if(S.label[J.o+t]===k)f(J.o+t);}));return own.get(k);};
+          for(const J of jobs){if(!os.has(J.o))continue;const pi=J.pi,p=S.parts[pi],n=J.n,o=J.o,nb=S.nb[pi];S.areaC=S.areaC||{};
+            if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+            const ar=S.areaC[pi],seenU=new Uint8Array(n);let n2=0,nu=0;
+            for(let t0=0;t0<n;t0++){const k=S.label[o+t0];if(seenU[t0]||k<0||k===cur||hid[o+t0]||em.has(o+t0))continue;const rg=S.regions[k];if(!rg||rg.hair||rg.eye||rg.skin||rg.role||rg.piping){seenU[t0]=1;continue;}
+              const U=[t0];seenU[t0]=1;let ua=0;for(let h=0;h<U.length;h++){const t=U[h];ua+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||seenU[u]||S.label[o+u]!==k||ar[u]!==ar[t0]||hid[o+u]||em.has(o+u))continue;seenU[u]=1;U.push(u);}}
+              if(ua<4)continue;const q=statP(f=>{for(const t of U)f(o+t);});const ow=ownOf(k);(dbg.helmetUnits=dbg.helmetUnits||[]).push([k,+ua.toFixed(1),q&&+q.a.toFixed(1),q&&q.lab.map(Math.round),ow&&ow.lab.map(Math.round),ow&&+ow.a.toFixed(1),q&&ow&&gap(q,ow),mainP.lab.map(Math.round)]);if(!q||q.a<Math.max(2,0.3*ua))continue;if(!ow||ow.a<5)continue;
+              /* like the helmet: far nearer the helmet's color than its own paint's (a helmet's shaded back reads a little off its lit front) */
+              const dl=(x,y)=>Math.hypot(x.lab[0]-y.lab[0],x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);if(!gap(q,ow)||dl(q,mainP)>0.4*dl(q,ow))continue;
+              for(const t of U)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=cur;n2++;}nu++;}
+            if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}}
     dbg.allRoles=[...roles.values()];
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];

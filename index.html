@@ -9894,10 +9894,12 @@ async function run(){S.patterned=false;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
-    const ap=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!/rigid|pin|peg|coupon|wing|mace|cape|weapon|shield|staff|sword|gun|base|stand/i.test(p.name)&&/head|torso|chest|body|arm|thigh|calf|leg|shin|foot|boot|hand/i.test(p.name))), /* body parts only: accessories don't count */af=sumA(fig);let k=Math.sqrt(ap/af/1.06); /* all the parts in the file, ticked or not */
+    /* an alternate version of a piece (02b beside 02: a second torso) is the same part of the body twice, and counts once */
+    const alt=p=>{const m=/(?:^|_)(\d+)[a-z](?:_|$)/i.exec(p.name);return !!m&&S.parts.some(q=>q!==p&&new RegExp('(?:^|_)0*'+(+m[1])+'(?:_|$)').test(q.name));};
+    const ap=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!alt(p)&&!/rigid|pin|peg|coupon|wing|mace|cape|weapon|shield|staff|sword|gun|base|stand/i.test(p.name)&&/head|torso|chest|body|arm|thigh|calf|leg|shin|foot|boot|hand/i.test(p.name))), /* body parts only: accessories don't count */af=sumA(fig);let k=Math.sqrt(ap/af/1.06); /* all the parts in the file, ticked or not */
     /* the one-piece figure may carry the accessories too (wings, a cape): then the parts' whole area is the one to compare. Both
        readings are kept, and the one the torso fits is used (below) */
-    const apAll=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!/rigid|pin|peg|coupon/i.test(p.name)));
+    const apAll=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!alt(p)&&!/rigid|pin|peg|coupon/i.test(p.name)));
     /* a vehicle or playset has no body-part names: then every piece counts (a zero here scaled the whole model to a point) */
     if(!(ap>0))k=Math.sqrt(apAll/af/1.06);
     S._figK=[k,Math.sqrt(apAll/af/1.06)];S._fig0=fig;
@@ -9932,7 +9934,7 @@ async function run(){S.patterned=false;
     try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([glb],{type:"model/gltf-binary"}));
       a.download=(S.figure||S.target).name.replace(/\.\w+$/,"")+"_meshy.glb";a.click();}catch(e){}}
   /* 2. lay it over the figure */
-  if(!photoOnly){window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
+  const lineUp=async()=>{window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
   const allV=new Float32Array(sources.reduce((s,x)=>s+x.m.v.length,0));{let o=0;sources.forEach(x=>{allV.set(x.m.v,o);o+=x.m.v.length;});}
   al=await C.alignSource(allV,figPts,tick);
   /* a model that was squashed or stretched after the colored copy was made (a logo flattened to 2.5 mm, say) does not
@@ -9945,13 +9947,18 @@ async function run(){S.patterned=false;
   (window._spcDbg=window._spcDbg||{}).align={M:Array.from(al.M),err:al.err,diag:al.diag};
   if(al.err>0.03*al.diag)log(`Lined up, but the fit is loose (${al.err.toFixed(2)} mm average). Check the result.`);
   logS("Sampling colors…");await tick();
-  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;}
+  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;};
+  if(!photoOnly)await lineUp();
   /* 3. pieces */
   let G=null;
   if(parted){G=C.grid(figPts.p,al.diag/80);
     /* which size of the figure is right: the one the torso (the biggest body piece) sits on with the least error */
     let ks=[...new Set([1,...(S._figK||[])].filter(x=>isFinite(x)&&x>0.5&&x<2).map(x=>+x.toFixed(2)))].filter((x,i,a)=>a.findIndex(y=>Math.abs(y-x)<0.04)===i);
     const body=active.filter(i=>/torso|chest|body/i.test(S.parts[i].name));
+    /* the area reading is a first guess (cut faces, pegs and spare pieces all move it): when the figure had to be resized,
+       sizes round that guess are tried too, and the one the torso lies on best is kept */
+    const k0=(window._spcDbg||{}).figScale;let around=false;
+    if(body.length&&S._fig0&&isFinite(k0)&&k0>0&&(k0>1.25||k0<0.8)&&!window._spcNoSizeTry){ks=[0.8,0.87,0.94,1,1.07,1.15,1.25].map(m=>+(k0*m).toFixed(3));around=true;}
     const diagOf=p=>{const v=C.xf(p.M,p.m.v);const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<lo[k])lo[k]=v[i+k];if(v[i+k]>hi[k])hi[k]=v[i+k];}return Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);};
     if(!body.length&&S._fig0){
       /* a vehicle or playset: its whole-model copy can be at any size (a 160 mm reference for 400 mm of parts), and its parts are
@@ -9969,10 +9976,12 @@ async function run(){S.patterned=false;
         let n=0,sum=0;for(let i=0;i<pts.p.length;i+=3){const x=pts.p[i],y=pts.p[i+1],z=pts.p[i+2];if(x<lo[0]-1||x>hi[0]+1||y<lo[1]-1||y>hi[1]+1||z<lo[2]-1||z>hi[2]+1)continue;const [j,d]=g2.near(x,y,z,6);sum+=j>=0?Math.min(d,12):12;n++;}
         return r.err+(n?sum/n:12);};
       let best=null;for(const k of ks){const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(!best||e<best.err)best={k,err:e,f,pts,g};}
-      if(!body.length){ /* refine round the best size */
-        for(const m of [0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
+      if(!body.length||around){ /* refine round the best size */
+        for(const m of around?[0.965,1.035]:[0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
       (window._spcDbg=window._spcDbg||{}).sizeTrials=ks;
-      fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;}}
+      fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;
+      /* the colors were lined up with the figure at its first size: at a new size they are lined up again */
+      if(!photoOnly&&isFinite(k0)&&Math.abs(best.k/k0-1)>0.01){await lineUp();G=C.grid(figPts.p,al.diag/80);}}}
   const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
   const errs=[];
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
@@ -10029,6 +10038,22 @@ async function run(){S.patterned=false;
          const Pm=C.mul4(T(...cg),C.mul4(Mi,T(-cb[0],-cb[1],-cb[2]))),M0=C.mul4(Fm,C.mul4(regM[good],Pm));
          const r2=C.icp(P,G,figPts.p,M0,30,false,4,al.diag/10);if(isFinite(r2.err)&&(!best||r2.err<best.err))best=r2;}
        if(best&&okM(best.M)&&best.err<errs[bad]*1.5){regM[bad]=best.M;errs[bad]=best.err;((window._spcDbg=window._spcDbg||{}).relevel=window._spcDbg.relevel||[]).push(S.parts[bad].name+" (mirror)");}}}}
+  /* a round head (a helmet, a dome) fits the figure almost as well at any turn, and the fit stops at the first turn that is
+     nearly right. It is tried at every turn about the figure's upright, on a dense copy of the figure's head, and the best kept */
+  if(parted&&!window._spcNoHeadTurn){for(const pi of active){const p=S.parts[pi];if(!/head|helmet/i.test(p.name)||!regM[pi])continue;
+    logS(`Turning ${p.name} to face the right way…`);await tick();
+    const smp=C.samplePts(p.m,C.mul4(regM[pi],p.M),3000,C.RNG(7)).p,P=[];let c=[0,0,0],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<smp.length;i+=3){P.push([smp[i],smp[i+1],smp[i+2]]);for(let k=0;k<3;k++){c[k]+=smp[i+k];lo[k]=Math.min(lo[k],smp[i+k]);hi[k]=Math.max(hi[k],smp[i+k]);}}c=c.map(x=>x/P.length);
+    const tot=fig.reduce((s,q)=>s+q.m.f.length/3,0),rng=C.RNG(17),hp=[];
+    fig.forEach(q=>{const a=C.samplePts(q.m,q.M,Math.max(2000,Math.round(500000*(q.m.f.length/3)/tot)),rng).p;for(let i=0;i<a.length;i+=3)if(a[i]>lo[0]-4&&a[i]<hi[0]+4&&a[i+1]>lo[1]-4&&a[i+1]<hi[1]+4&&a[i+2]>lo[2]-4&&a[i+2]<hi[2]+4)hp.push(a[i],a[i+1],a[i+2]);});
+    if(hp.length<3000)continue;const HP=Float32Array.from(hp),Gh=C.grid(HP,1.0);
+    const T=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],I=T(0,0,0);let best=null,e0=Infinity;const tr=[];
+    for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1];
+      const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));const r=C.icp(P,Gh,HP,a?M0:I,30,false,4,4);if(!isFinite(r.err))continue;tr.push([a,+r.err.toFixed(3)]);
+      if(a===0)e0=r.err;if(!best||r.err<best.err)best={a,err:r.err,M:r.M};}
+    (window._spcDbg=window._spcDbg||{}).headTurn={e0,best:best&&[best.a,best.err],tr};
+    if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    else if(best&&best.a===0)regM[pi]=C.mul4(best.M,regM[pi]);}}
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
     if(!active.includes(pi)){raws.push(null);continue;}
     let Mx=null;
@@ -10730,7 +10755,7 @@ function bridgeStripes(active,hid){const rep=[];const pl=S.regions.map(r=>C.lab(
       /* shortest path over the surface between the two ends */
       const dd=new Map([[best.ta,0]]),prev=new Map(),heap=[[0,best.ta]],done=new Set();let found=false;
       while(heap.length){const [dc,t]=hpop(heap);if(done.has(t))continue;done.add(t);if(t===best.tb){found=true;break;}if(dc>best.dist*1.8)break;
-        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u])continue;const nd=dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
+        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u])continue;const nd=Math.fround(dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
       if(!found)continue;
       const path=[];for(let t=best.tb;t!==undefined;t=prev.get(t))path.push(t);
       /* paint it as wide as the stripe */
@@ -10745,7 +10770,7 @@ function bridgeStripes(active,hid){const rep=[];const pl=S.regions.map(r=>C.lab(
       while(heap.length){const [dc,t]=hpop(heap);if(done.has(t))continue;done.add(t);if(dc>8)break;
         if(t!==te){const q=P3(t),v=[q[0]-pe[0],q[1]-pe[1],q[2]-pe[2]],l=Math.hypot(...v)||1,cs=(v[0]*dirE[0]+v[1]*dirE[1]+v[2]*dirE[2])/l;
           if(l>0.4&&cs>0.7){if(S.label[o+t]===a.L&&!inRun.has(t)){goal=t;break;}if(dc<=3){let edge=false;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&hid[o+u])edge=true;}if(edge){goal=t;break;}}}}
-        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u]||inRun.has(u))continue;const nd=dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
+        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u]||inRun.has(u))continue;const nd=Math.fround(dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
       if(goal<0)continue;const path=[];for(let t=goal;t!==undefined;t=prev.get(t))path.push(t);
       const half=a.w/2,set=new Set(path);let fr=path.slice();
       for(let r=0;r<8&&fr.length;r++){const nx=[];for(const t of fr)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||set.has(u)||hid[o+u])continue;let near=false;for(const q of path){if(Math.hypot(g.c[u*3]-g.c[q*3],g.c[u*3+1]-g.c[q*3+1],g.c[u*3+2]-g.c[q*3+2])<half){near=true;break;}}if(near){set.add(u);nx.push(u);}}fr=nx;}
@@ -11032,7 +11057,7 @@ function shoulderPiping(active,regM,hid){const rep=[];let W_=1.4;
      torso, it has nothing to outline and must not touch the chest (on a two-color figure it once turned the whole chest to the base paint) */
   {let nr=0;for(let t=0;t<n;t++)if(S.label[o+t]===RED)nr++;let ea=0;for(const [,t] of q)ea+=A[o+t];let ta=0;for(let t=0;t<n;t++)ta+=A[o+t];if(!q.length||nr<0.02*n||ea<0.005*ta){rep.push(`no emblem (emblem faces ${q.length}, stripe faces ${nr}/${n})`);(window._spcDbg=window._spcDbg||{}).shoulder=rep;return;}}
   const dist=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
-  {const h=[];for(const x of q)hpush(h,x);while(h.length){const [d,t]=hpop(h);if(d>dE[t])continue;if(d>4)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=d+dist(t,u);if(nd<dE[u]){dE[u]=nd;hpush(h,[nd,u]);}}}}
+  {const h=[];for(const x of q)hpush(h,x);while(h.length){const [d,t]=hpop(h);if(d>dE[t])continue;if(d>4)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=Math.fround(d+dist(t,u));if(nd<dE[u]){dE[u]=nd;hpush(h,[nd,u]);}}}}
   /* stray bits of the stripe paint (not the emblem's outline, the largest piece of it) go to the base paint */
   let cleared=0;{const comp=new Int32Array(n).fill(-1),sizes=[];for(let s0=0;s0<n;s0++){if(comp[s0]>=0||S.label[o+s0]!==RED)continue;const id=sizes.length,c=[s0];comp[s0]=id;
       for(let h2=0;h2<c.length;h2++){const t=c[h2];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&comp[u]<0&&S.label[o+u]===RED){comp[u]=id;c.push(u);}}}sizes.push(c.length);}
@@ -11293,7 +11318,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
        not stripe: it is left as it is, and the stripe is drawn to meet it */
     const blw=S.below&&S.below[pi];const bl2=blw?new Uint8Array(n):null;
     if(blw){const dd=new Float64Array(n).fill(Infinity),h=[];for(let t=0;t<n;t++)if(blw[t]){bl2[t]=1;dd[t]=0;hpush(h,[0,t]);}
-      while(h.length){const [dc,t]=hpop(h);if(dc>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||S.label[o+u]!==P)continue;const nd=dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(nd<dd[u]&&nd<=0.3){dd[u]=nd;hpush(h,[nd,u]);}}}
+      while(h.length){const [dc,t]=hpop(h);if(dc>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||S.label[o+u]!==P)continue;const nd=Math.fround(dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<dd[u]&&nd<=0.3){dd[u]=nd;hpush(h,[nd,u]);}}}
       for(let t=0;t<n;t++){if(dd[t]<=0.3)bl2[t]=1;if(inS[t]&&bl2[t]){inS[t]=0;nS--;}}}
     let LA=[0,0,1];
     /* piping runs along the limb: a run of the stripe paint going round it (a rim band, a cuff) is not stripe */
@@ -11307,7 +11332,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     if(nS<30){rep.push(S.parts[pi].name+" few");continue;}
     const RID=S.rid&&S.rid[pi];const D=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
     const geo=(src,useR)=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);
-      while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(dc>600)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||(blw&&blw[u]))continue;const nd=dc+D(t,u)*(inS[u]?1:3)*(useR&&RID&&RID[u]<=0.03?2.5:1);if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};}; /* (the sculpted cord is the cheapest way)*/
+      while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(dc>600)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||(blw&&blw[u]))continue;const nd=Math.fround(dc+D(t,u)*(inS[u]?1:3)*(useR&&RID&&RID[u]<=0.03?2.5:1));if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};}; /* (the sculpted cord is the cheapest way)*/
     /* its two far ends, and the way between them (side bits off it are left out) */
     /* seed in the biggest connected piece of it (a stray face alone would find no way anywhere) */
     let s0=-1;const cp=new Int32Array(n).fill(-1);{let best=0;for(let a0=0;a0<n;a0++){if(!inS[a0]||cp[a0]>=0)continue;const c=[a0];cp[a0]=a0;for(let h=0;h<c.length;h++){const t=c[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&inS[u]&&cp[u]<0){cp[u]=a0;c.push(u);}}}if(c.length>best){best=c.length;s0=a0;}}}
@@ -11343,7 +11368,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
       if(best>=0){/* away from the glove along the arm */let gx=0,gy=0,gz=0,gn=0,ax=0,ay=0,az=0,an=0;for(let t=0;t<n;t++){if(hid[o+t])continue;if(blw[t]){gx+=g.c[t*3];gy+=g.c[t*3+1];gz+=g.c[t*3+2];gn++;}else{ax+=g.c[t*3];ay+=g.c[t*3+1];az+=g.c[t*3+2];an++;}}
         const up=[ax/an-gx/gn,ay/an-gy/gn,az/an-gz/gn];let top=-1,tv=-Infinity;for(let t=0;t<n;t++)if(cp2[t]===best){const v=g.c[t*3]*up[0]+g.c[t*3+1]*up[1]+g.c[t*3+2]*up[2];if(v>tv){tv=v;top=t;}}
         const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[top]=0;hpush(h,[0,top]);let hit=-1;
-        while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(blw[t]){hit=t;break;}for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;const nd=dc+D(t,u)*(BAND[u]?1:12);if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}
+        while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(blw[t]){hit=t;break;}for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;const nd=Math.fround(dc+D(t,u)*(BAND[u]?1:12));if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}
         if(hit>=0){let pp=[];for(let t=pv[hit];t>=0;t=pv[t])pp.push(t); /* (glove end first) */
           /* pp runs glove to top: from the top end, cut back to where it runs along the arm (a cord round the top of
              the cap, or the cap's cut seam, is not the stripe) */
@@ -11356,7 +11381,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     /* on a leg likewise: the sculpted cord the line found is followed end to end, keeping to it */
     if(!onCord&&!isArm&&RID){const BAND=alongBand(g,cordBand(g,RID,t=>hid[o+t]),LA,A,o);const inP=new Uint8Array(n);for(const t of path)inP[t]=1;
       const cp2=new Int32Array(n).fill(-1);let best=-1,bs=0;for(let a0=0;a0<n;a0++){if(!BAND[a0]||cp2[a0]>=0||(blw&&blw[a0]))continue;const c=[a0];cp2[a0]=a0;let ov=0;for(let h=0;h<c.length;h++){const t=c[h];if(inP[t])ov++;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&BAND[u]&&cp2[u]<0&&!(blw&&blw[u])&&!hid[o+u]){cp2[u]=a0;c.push(u);}}}if(ov>bs){bs=ov;best=a0;}}
-      if(best>=0&&bs>path.length*0.4){const gd=src=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||cp2[u]!==best)continue;const nd=dc+D(t,u);if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};};
+      if(best>=0&&bs>path.length*0.4){const gd=src=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||cp2[u]!==best)continue;const nd=Math.fround(dc+D(t,u));if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};};
         let r1=gd(best),a1=best;for(let t=0;t<n;t++)if(cp2[t]===best&&r1.d[t]>r1.d[a1])a1=t;const r2=gd(a1);let b1=a1;for(let t=0;t<n;t++)if(cp2[t]===best&&r2.d[t]>r2.d[b1])b1=t;
         const pp=[];for(let t=b1;t>=0;t=r2.pv[t])pp.push(t);
         /* it runs along the leg: ends where it turns across (round a hip top or a knee) are cut */
@@ -12596,7 +12621,7 @@ function trimStrips(active,regM){const rep=[];
     /* only the surface within 3 mm of trim is looked at */
     const dc=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
     const near=new Float32Array(n).fill(Infinity);{const H0=heap(),TS=new Set(trims);for(let t=0;t<n;t++)if(TS.has(S.label[o+t])){near[t]=0;H0.push(0,t);}
-      while(H0.size){const [d0,t]=H0.pop();if(d0>near[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=d0+dc(t,u);if(nd<near[u]&&nd<=3){near[u]=nd;H0.push(nd,u);}}}}
+      while(H0.size){const [d0,t]=H0.pop();if(d0>near[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=Math.fround(d0+dc(t,u));if(nd<near[u]&&nd<=3){near[u]=nd;H0.push(nd,u);}}}}
     /* raise */
     const cell=1.2,grid=new Map(),key=(x,y,z)=>((Math.floor(x/cell)+512)*1024+(Math.floor(y/cell)+512))*1024+(Math.floor(z/cell)+512);
     for(let t=0;t<n;t+=3){if(near[t]>4.5&&near[t]!==Infinity)continue;if(near[t]===Infinity)continue;const k=key(g.c[t*3],g.c[t*3+1],g.c[t*3+2]);let b=grid.get(k);if(!b){b=[];grid.set(k,b);}b.push(t);}
@@ -12612,7 +12637,7 @@ function trimStrips(active,regM){const rep=[];
     /* depth inside the raised area */
     const dist=new Float32Array(n).fill(Infinity),H=heap();
     for(let t=0;t<n;t++){if(!raw[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!raw[u]){dist[t]=0;H.push(0,t);break;}}}
-    while(H.size){const [d0,t]=H.pop();if(d0>dist[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u])continue;const nd=d0+dc(t,u);if(nd<dist[u]&&nd<=1.6){dist[u]=nd;H.push(nd,u);}}}
+    while(H.size){const [d0,t]=H.pop();if(d0>dist[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u])continue;const nd=Math.fround(d0+dc(t,u));if(nd<dist[u]&&nd<=1.6){dist[u]=nd;H.push(nd,u);}}}
     const thin=new Uint8Array(n);for(let t=0;t<n;t++)thin[t]=raw[t]&&above[t]&&dist[t]<=1.0?1:0;
     for(const T of trims){
       /* a trim paint sits mostly on raised surface; a paint that doesn't is no trim */
@@ -12624,17 +12649,17 @@ function trimStrips(active,regM){const rep=[];
       if(!pick.length)continue;const P=new Set(pick);
       /* the other edge of the same stripe: a raised line running alongside a picked strip, within 2.5 mm */
       {const dn=new Float32Array(n).fill(Infinity),H5=heap();for(let t=0;t<n;t++)if(comp[t]>=0&&P.has(comp[t])){dn[t]=0;H5.push(0,t);}
-       while(H5.size){const [d0,t]=H5.pop();if(d0>dn[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=d0+dc(t,u);if(nd<dn[u]&&nd<=2.5){dn[u]=nd;H5.push(nd,u);}}}
+       while(H5.size){const [d0,t]=H5.pop();if(d0>dn[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=Math.fround(d0+dc(t,u));if(nd<dn[u]&&nd<=2.5){dn[u]=nd;H5.push(nd,u);}}}
        const tot2=new Map(),cl=new Map();for(let t=0;t<n;t++){const c2=comp[t];if(c2<0||P.has(c2))continue;tot2.set(c2,(tot2.get(c2)||0)+1);if(dn[t]<Infinity)cl.set(c2,(cl.get(c2)||0)+1);}
        for(const [c2,x] of tot2)if(x>100&&(cl.get(c2)||0)>0.6*x)P.add(c2);}
       const dd=new Float32Array(n).fill(Infinity),H2=heap();for(let t=0;t<n;t++)if(comp[t]>=0&&P.has(comp[t])){dd[t]=0;H2.push(0,t);}
-      while(H2.size){const [d0,t]=H2.pop();if(d0>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u]||!above[u])continue;const nd=d0+dc(t,u);if(nd<dd[u]&&nd<=1.5){dd[u]=nd;H2.push(nd,u);}}}
+      while(H2.size){const [d0,t]=H2.pop();if(d0>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u]||!above[u])continue;const nd=Math.fround(d0+dc(t,u));if(nd<dd[u]&&nd<=1.5){dd[u]=nd;H2.push(nd,u);}}}
       const inS=new Uint8Array(n);for(let t=0;t<n;t++)if(dd[t]<Infinity)inS[t]=1;
       /* close the strip: a groove down the middle of a stripe, or a gap between two edge ridges, is part of it */
       {const CR=1.6,dil=new Float32Array(n).fill(Infinity),H3=heap();for(let t=0;t<n;t++)if(inS[t]){dil[t]=0;H3.push(0,t);}
-       while(H3.size){const [d0,t]=H3.pop();if(d0>dil[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!above[u])continue;const nd=d0+dc(t,u);if(nd<dil[u]&&nd<=CR){dil[u]=nd;H3.push(nd,u);}}}
+       while(H3.size){const [d0,t]=H3.pop();if(d0>dil[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!above[u])continue;const nd=Math.fround(d0+dc(t,u));if(nd<dil[u]&&nd<=CR){dil[u]=nd;H3.push(nd,u);}}}
        const ero=new Float32Array(n).fill(Infinity),H4=heap();for(let t=0;t<n;t++)if(dil[t]===Infinity){for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&dil[u]<Infinity&&ero[u]>0){ero[u]=0;H4.push(0,u);}}}
-       while(H4.size){const [d0,t]=H4.pop();if(d0>ero[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||dil[u]===Infinity)continue;const nd=d0+dc(t,u);if(nd<ero[u]&&nd<=CR){ero[u]=nd;H4.push(nd,u);}}}
+       while(H4.size){const [d0,t]=H4.pop();if(d0>ero[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||dil[u]===Infinity)continue;const nd=Math.fround(d0+dc(t,u));if(nd<ero[u]&&nd<=CR){ero[u]=nd;H4.push(nd,u);}}}
        for(let t=0;t<n;t++)if(!inS[t]&&dil[t]<Infinity&&ero[t]===Infinity)inS[t]=1;}
       let ch=0;for(let t=0;t<n;t++)if(inS[t]&&S.label[o+t]!==T){S.label[o+t]=T;ch++;}
       /* spill: trim on flat surface (or on a speck of raised noise) next to a strip goes back */
@@ -12682,7 +12707,7 @@ function mirrorTrim(active,regM){const rep=[];const nm=pi=>S.parts[pi].name.toLo
       /* the cuff edge is left as the strip rule made it: no copying within 3 mm of the paint above the boot */
       const nearTop=new Uint8Array(gd.n);{const q=[],dist=new Float32Array(gd.n).fill(Infinity),nbD=S.nb[dst];
         for(let t=0;t<gd.n;t++){const c2=S.label[od+t];if(c2!==T&&!hosts.has(c2)){dist[t]=0;q.push(t);}}
-        for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbD[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gd.c[t*3]-gd.c[u*3],gd.c[t*3+1]-gd.c[u*3+1],gd.c[t*3+2]-gd.c[u*3+2]);if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
+        for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbD[t*3+e];if(u<0)continue;const nd=Math.fround(dist[t]+Math.hypot(gd.c[t*3]-gd.c[u*3],gd.c[t*3+1]-gd.c[u*3+1],gd.c[t*3+2]-gd.c[u*3+2]));if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
         for(let t=0;t<gd.n;t++)if(dist[t]<=3)nearTop[t]=1;}
       let zd=Infinity;for(let t=0;t<gd.n;t++)zd=Math.min(zd,gd.c[t*3+2]);
       for(let t=0;t<gd.n;t++){const cur=S.label[od+t];if(cur!==T&&!hosts.has(cur))continue;if(nearTop[t])continue;
@@ -12706,7 +12731,7 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
     /* the cuff stays as the strip rule made it: no copying within 3 mm of the paint above the boot */
     const nearTop=new Uint8Array(gC.n);{const dist=new Float32Array(gC.n).fill(Infinity),q=[],nbC=S.nb[Cf];
       for(let t=0;t<gC.n;t++)if(!boot.has(S.label[oC+t])){dist[t]=0;q.push(t);}
-      for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbC[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gC.c[t*3]-gC.c[u*3],gC.c[t*3+1]-gC.c[u*3+1],gC.c[t*3+2]-gC.c[u*3+2]);if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
+      for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbC[t*3+e];if(u<0)continue;const nd=Math.fround(dist[t]+Math.hypot(gC.c[t*3]-gC.c[u*3],gC.c[t*3+1]-gC.c[u*3+1],gC.c[t*3+2]-gC.c[u*3+2]));if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
       for(let t=0;t<gC.n;t++)if(dist[t]<=3)nearTop[t]=1;}
     for(let t=0;t<gC.n;t++){const cur=S.label[oC+t];if(!boot.has(cur)||nearTop[t])continue;const [j,d]=G.near(gC.c[t*3],gC.c[t*3+1],gC.c[t*3+2],3);if(j<0||d>0.6)continue;
       if(gC.fn[t*3]*gR.fn[j*3]+gC.fn[t*3+1]*gR.fn[j*3+1]+gC.fn[t*3+2]*gR.fn[j*3+2]<0.7)continue;hit++;
@@ -13979,9 +14004,10 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
   if(!window._spcNoRoleTrue){try{
     const ev=(S.photoTrue&&S.seen&&S.seen===S.photoSeen)?S.photoTrue:S.raw,sn=S.seen,inRole=new Uint8Array(S.nFaces),rt=[];
     const wmed=(x,w,ix)=>{ix.sort((a,b)=>x[a]-x[b]);let tot=0;for(const i of ix)tot+=w[i];let c=0;for(const i of ix){c+=w[i];if(c>=tot/2)return x[i];}return 0;};
-    const stat=each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
+    const statOf=(ev,sn)=>each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
       if(!w.length)return null;const ix=()=>Array.from(w.keys()),m=[wmed(L,w,ix()),wmed(a,w,ix()),wmed(b,w,ix())],sd=[L,a,b].map((x,k)=>1.4826*wmed(x.map(v=>Math.abs(v-m[k])),w,ix()));
       let ar=0;for(const v of w)ar+=v;return {lab:m,sd,a:ar};};
+    const stat=statOf(ev,sn);
     const far=(x,y)=>{const s=k=>Math.max(2.5,Math.hypot(x.sd[k],y.sd[k])/Math.SQRT2);
       const z=Math.hypot((x.lab[0]-y.lab[0])/(2*Math.max(5,s(0))),(x.lab[1]-y.lab[1])/s(1),(x.lab[2]-y.lab[2])/s(2)),d=Math.hypot(0.5*(x.lab[0]-y.lab[0]),x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);return {z,d,far:z>=2&&d>=6};};
     const lab2rgb=l=>{const fy=(l[0]+16)/116,fx=fy+l[1]/500,fz=fy-l[2]/200,f=t=>t>6/29?t*t*t:3*(6/29)*(6/29)*(t-4/29),X=0.95047*f(fx),Y=f(fy),Z=1.08883*f(fz);
@@ -14026,15 +14052,22 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
     if(!window._spcNoBodyRoles&&!window._spcNoRoleSnap)for(const [name,kind] of [['caps and chest piece','cap'],['belt','belt']]){const r=roles.get(name);if(!r)continue;let ch=0;
       try{for(const [o,mask] of r.faces){const J=jobs.find(j=>j.o===o);if(J)ch+=snapMask(J,mask,kind);}}catch(e){console.warn('roleSnap',e);}rt.push([name,'edge to sculpted parts',ch]);}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
+      /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
+         are two answers, and read together the bigger one hid the smaller */
+      const armF=r.faces.filter(([o])=>{const J=jobs.find(j=>j.o===o);return J&&/(^|[^a-z])arm([^a-z]|$)/i.test(J.name);}),restF=r.faces.filter(x=>!armF.includes(x));
+      const groups=name==='caps and chest piece'&&armF.length&&restF.length&&!window._spcNoCapSplit?[restF,armF]:[r.faces];let prev0=null;
+      for(const F_ of groups){
       const skip=new Set();if(name==='caps and chest piece')for(const en of ['emblem field','emblem']){const e=roles.get(en);if(e)for(const [o,mask] of e.faces)for(let t=0;t<mask.length;t++)if(mask[t])skip.add(o+t);}
-      const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
+      const each=f=>{for(const [o,mask] of F_)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
       const st=stat(each);if(!st||st.a<minA){rt.push([name,'unseen']);continue;}
       const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0,ct=0;for(const [k,v] of cnt){ct+=v;if(v>cv){cv=v;cur=k;}}
       if(cur<0)continue;inRole.fill(0);each(i=>{inRole[i]=1;});regStat.clear();
       /* only a region that reads plainly unlike what its pieces mostly wear is a part of its own: relief on a plain suit stays the suit */
-      let plain=false;{const os=new Set(r.faces.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
-        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);}
-      let T=-1,bd=Infinity,info=null;if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
+      let plain=false,toSur=-1;{const os=new Set(F_.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
+        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);
+        /* it reads like what its pieces mostly wear, yet wears a paint that reads plainly otherwise: it takes the pieces' paint */
+        if(plain&&q&&sur!==cur){const qc=ofReg(cur);if(qc&&gap(st,qc)&&!far(st,q).far)toSur=sur;}}
+      let T=-1,bd=Infinity,info=null;if(toSur>=0){T=toSur;plain=false;}else if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
       let how='reads like a paint on the figure';
       if(T<0){const q=ofReg(cur);if(!q||q.a<0.25*st.a){T=cur;how='its own paint';}
         else{T=S.regions.length;S.regions.push({id:T,rgb:lab2rgb(st.lab),fil:-1,area:0,dE:0,patch:false,role:name});how='new paint';}}
@@ -14042,7 +14075,7 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       /* the photos can sit a little off the sculpt: a color seen on and right around the region (within 3 mm) that none of
          the paints bordering it explains is the region's own color, displaced by the fit */
       if(T===cur&&name!=='caps and chest piece'){try{const zone=[];
-        for(const J of jobs){const pr=r.faces.find(x=>x[0]===J.o);if(!pr)continue;const g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],pr[1],3.0);for(let t=0;t<J.n;t++){const i=J.o+t;if(dz[t]<=3.0&&!hid[i]&&(!sn||sn[i]))zone.push(i);}}
+        for(const J of jobs){const pr=F_.find(x=>x[0]===J.o);if(!pr)continue;const g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],pr[1],3.0);for(let t=0;t<J.n;t++){const i=J.o+t;if(dz[t]<=3.0&&!hid[i]&&(!sn||sn[i]))zone.push(i);}}
         const inZ=new Uint8Array(S.nFaces);let za=0;const zc=new Map();for(const i of zone){inZ[i]=1;za+=A[i];const l=S.label[i];if(l>=0)zc.set(l,(zc.get(l)||0)+A[i]);}
         const bord=[];for(const [k,v] of zc)if(v>=0.1*za){const q=stat(f=>{for(const J of jobs)for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!inZ[i])f(i);}});if(q&&q.a>=5)bord.push(q);}
         if(bord.length){const zf=(i,q)=>{const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);return Math.hypot((l[0]-q.lab[0])/(2*Math.max(5,q.sd[0])),(l[1]-q.lab[1])/Math.max(2.5,q.sd[1]),(l[2]-q.lab[2])/Math.max(2.5,q.sd[2]));};
@@ -14055,9 +14088,19 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             if(T2<0){T2=S.regions.length;S.regions.push({id:T2,rgb:lab2rgb(os.lab),fil:-1,area:0,dE:0,patch:false,role:name});}
             T=T2;how='its color seen beside it';made[made.length-1]={L:T,st:os};info=[os.lab.map(Math.round),+os.a.toFixed(1)];}}}catch(e){console.warn('roleZone',e);}}
       if(T===cur&&(plain||cv>=0.97*ct)){rt.push([name,plain?'reads like its surroundings':'as painted',st.lab.map(Math.round),info]);continue;}
-      r.prev=r.faces.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];});
-      let n2=0;each(i=>{if(S.label[i]!==T&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}});r.region=T;r.suggest=T;
+      prev0=(prev0||[]).concat(F_.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];}));r.prev=prev0;
+      let n2=0;
+      if(toSur>=0){ /* the part's outline here is a guess from its shape: the paint goes on whole sculpted parts that lie mostly in it and read like it */
+        for(const [o,mask] of F_){const J=jobs.find(j=>j.o===o);if(!J)continue;const pi=J.pi,p=S.parts[pi],n=mask.length;S.areaC=S.areaC||{};
+          if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+          const ar=S.areaC[pi],tot=new Map(),cov=new Map(),mem=new Map();for(let t=0;t<n;t++){const a=ar[t];if(a<0)continue;tot.set(a,(tot.get(a)||0)+A[o+t]);if(mask[t]&&!skip.has(o+t))cov.set(a,(cov.get(a)||0)+A[o+t]);let m=mem.get(a);if(!m){m=[];mem.set(a,m);}m.push(o+t);}
+          for(const [a,c] of cov){const ta=tot.get(a);if(c<0.3*ta)continue;const m=mem.get(a),q=stat(f=>{for(const i of m)f(i);});
+            if(q&&q.a>=2?far(q,st).far:c<0.6*ta)continue;
+            for(const i of m)if(S.label[i]!==T&&!hid[i]&&!skip.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}}}
+        how='reads like its pieces';}
+      else each(i=>{if(S.label[i]!==T&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}});r.region=T;r.suggest=T;
       rt.push([name,how,st.lab.map(Math.round),info,+st.a.toFixed(1),n2,T]);rep.push(`${name}: one paint (${how}), ${n2} faces repainted`);}
+      if(groups.length>1&&r.prev){/* undo data covers every part of the role */}}
     /* a glove or a boot does not wear the sleeve's color: below its cuff, patches of the suit's paint (a hand photographed
        against the thigh reads the thigh) take the paint most of that glove or boot wears. Trim in any other paint stays. */
     if(!window._spcNoGloveSuit&&suit>=0){const r=roles.get('boots and gloves');if(r)for(const [o,mask] of r.faces){const cnt=new Map();let tot=0;
@@ -14080,7 +14123,23 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
           const z=Math.hypot((q.lab[1]-main.lab[1])/s2(1),(q.lab[2]-main.lab[2])/s2(2)),dab=Math.hypot(q.lab[1]-main.lab[1],q.lab[2]-main.lab[2]);
           if(z<2&&dab<8){let n2=0;const em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
             /* and its slivers along the helmet's edge on the same head; the eyes keep theirs */
-            const os=new Set(r.faces.map(x=>x[0]));for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!em.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=cur;n2++;}}rt.push(['helmet','shine',q.lab.map(Math.round),main.lab.map(Math.round),+z.toFixed(2),n2]);}}}}}
+            const os=new Set(r.faces.map(x=>x[0]));for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!em.has(i)&&!(S.keepHard&&S.keepHard[i])){S.label[i]=cur;n2++;}}rt.push(['helmet','shine',q.lab.map(Math.round),main.lab.map(Math.round),+z.toFixed(2),n2]);}}
+        /* a patch of another paint on the helmet that the photos show in the helmet's own color (a colored model can carry
+           a marking the figure does not have: a second visor on the back of the head) takes the helmet's paint. It must read
+           like the helmet and plainly unlike the paint it wears elsewhere on the figure. */
+        /* (read from the photos themselves, also when a colored model supplies the paint) */
+        if(main&&!window._spcNoHelmetPatch&&S.photoTrue&&S.photoSeen){const statP=statOf(S.photoTrue,S.photoSeen),mainP=statP(f=>each(i=>{if(S.label[i]===cur)f(i);}));if(mainP){const os=new Set(r.faces.map(x=>x[0])),em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
+          const own=new Map(),ownOf=k=>{if(!own.has(k))own.set(k,statP(f=>{for(const J of jobs)if(!os.has(J.o))for(let t=0;t<J.n;t++)if(S.label[J.o+t]===k)f(J.o+t);}));return own.get(k);};
+          for(const J of jobs){if(!os.has(J.o))continue;const pi=J.pi,p=S.parts[pi],n=J.n,o=J.o,nb=S.nb[pi];S.areaC=S.areaC||{};
+            if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+            const ar=S.areaC[pi],seenU=new Uint8Array(n);let n2=0,nu=0;
+            for(let t0=0;t0<n;t0++){const k=S.label[o+t0];if(seenU[t0]||k<0||k===cur||hid[o+t0]||em.has(o+t0))continue;const rg=S.regions[k];if(!rg||rg.hair||rg.eye||rg.skin||rg.role||rg.piping){seenU[t0]=1;continue;}
+              const U=[t0];seenU[t0]=1;let ua=0;for(let h=0;h<U.length;h++){const t=U[h];ua+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||seenU[u]||S.label[o+u]!==k||ar[u]!==ar[t0]||hid[o+u]||em.has(o+u))continue;seenU[u]=1;U.push(u);}}
+              if(ua<4)continue;const q=statP(f=>{for(const t of U)f(o+t);});const ow=ownOf(k);(dbg.helmetUnits=dbg.helmetUnits||[]).push([k,+ua.toFixed(1),q&&+q.a.toFixed(1),q&&q.lab.map(Math.round),ow&&ow.lab.map(Math.round),ow&&+ow.a.toFixed(1),q&&ow&&gap(q,ow),mainP.lab.map(Math.round)]);if(!q||q.a<Math.max(2,0.3*ua))continue;if(!ow||ow.a<5)continue;
+              /* like the helmet: far nearer the helmet's color than its own paint's (a helmet's shaded back reads a little off its lit front) */
+              const dl=(x,y)=>Math.hypot(x.lab[0]-y.lab[0],x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);if(!gap(q,ow)||dl(q,mainP)>0.4*dl(q,ow))continue;
+              for(const t of U)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=cur;n2++;}nu++;}
+            if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}}
     dbg.allRoles=[...roles.values()];
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];

@@ -207,10 +207,12 @@ async function run(){S.patterned=false;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
-    const ap=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!/rigid|pin|peg|coupon|wing|mace|cape|weapon|shield|staff|sword|gun|base|stand/i.test(p.name)&&/head|torso|chest|body|arm|thigh|calf|leg|shin|foot|boot|hand/i.test(p.name))), /* body parts only: accessories don't count */af=sumA(fig);let k=Math.sqrt(ap/af/1.06); /* all the parts in the file, ticked or not */
+    /* an alternate version of a piece (02b beside 02: a second torso) is the same part of the body twice, and counts once */
+    const alt=p=>{const m=/(?:^|_)(\d+)[a-z](?:_|$)/i.exec(p.name);return !!m&&S.parts.some(q=>q!==p&&new RegExp('(?:^|_)0*'+(+m[1])+'(?:_|$)').test(q.name));};
+    const ap=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!alt(p)&&!/rigid|pin|peg|coupon|wing|mace|cape|weapon|shield|staff|sword|gun|base|stand/i.test(p.name)&&/head|torso|chest|body|arm|thigh|calf|leg|shin|foot|boot|hand/i.test(p.name))), /* body parts only: accessories don't count */af=sumA(fig);let k=Math.sqrt(ap/af/1.06); /* all the parts in the file, ticked or not */
     /* the one-piece figure may carry the accessories too (wings, a cape): then the parts' whole area is the one to compare. Both
        readings are kept, and the one the torso fits is used (below) */
-    const apAll=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!/rigid|pin|peg|coupon/i.test(p.name)));
+    const apAll=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!alt(p)&&!/rigid|pin|peg|coupon/i.test(p.name)));
     /* a vehicle or playset has no body-part names: then every piece counts (a zero here scaled the whole model to a point) */
     if(!(ap>0))k=Math.sqrt(apAll/af/1.06);
     S._figK=[k,Math.sqrt(apAll/af/1.06)];S._fig0=fig;
@@ -245,7 +247,7 @@ async function run(){S.patterned=false;
     try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([glb],{type:"model/gltf-binary"}));
       a.download=(S.figure||S.target).name.replace(/\.\w+$/,"")+"_meshy.glb";a.click();}catch(e){}}
   /* 2. lay it over the figure */
-  if(!photoOnly){window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
+  const lineUp=async()=>{window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
   const allV=new Float32Array(sources.reduce((s,x)=>s+x.m.v.length,0));{let o=0;sources.forEach(x=>{allV.set(x.m.v,o);o+=x.m.v.length;});}
   al=await C.alignSource(allV,figPts,tick);
   /* a model that was squashed or stretched after the colored copy was made (a logo flattened to 2.5 mm, say) does not
@@ -258,13 +260,18 @@ async function run(){S.patterned=false;
   (window._spcDbg=window._spcDbg||{}).align={M:Array.from(al.M),err:al.err,diag:al.diag};
   if(al.err>0.03*al.diag)log(`Lined up, but the fit is loose (${al.err.toFixed(2)} mm average). Check the result.`);
   logS("Sampling colors…");await tick();
-  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;}
+  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;};
+  if(!photoOnly)await lineUp();
   /* 3. pieces */
   let G=null;
   if(parted){G=C.grid(figPts.p,al.diag/80);
     /* which size of the figure is right: the one the torso (the biggest body piece) sits on with the least error */
     let ks=[...new Set([1,...(S._figK||[])].filter(x=>isFinite(x)&&x>0.5&&x<2).map(x=>+x.toFixed(2)))].filter((x,i,a)=>a.findIndex(y=>Math.abs(y-x)<0.04)===i);
     const body=active.filter(i=>/torso|chest|body/i.test(S.parts[i].name));
+    /* the area reading is a first guess (cut faces, pegs and spare pieces all move it): when the figure had to be resized,
+       sizes round that guess are tried too, and the one the torso lies on best is kept */
+    const k0=(window._spcDbg||{}).figScale;let around=false;
+    if(body.length&&S._fig0&&isFinite(k0)&&k0>0&&(k0>1.25||k0<0.8)&&!window._spcNoSizeTry){ks=[0.8,0.87,0.94,1,1.07,1.15,1.25].map(m=>+(k0*m).toFixed(3));around=true;}
     const diagOf=p=>{const v=C.xf(p.M,p.m.v);const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<lo[k])lo[k]=v[i+k];if(v[i+k]>hi[k])hi[k]=v[i+k];}return Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);};
     if(!body.length&&S._fig0){
       /* a vehicle or playset: its whole-model copy can be at any size (a 160 mm reference for 400 mm of parts), and its parts are
@@ -282,10 +289,12 @@ async function run(){S.patterned=false;
         let n=0,sum=0;for(let i=0;i<pts.p.length;i+=3){const x=pts.p[i],y=pts.p[i+1],z=pts.p[i+2];if(x<lo[0]-1||x>hi[0]+1||y<lo[1]-1||y>hi[1]+1||z<lo[2]-1||z>hi[2]+1)continue;const [j,d]=g2.near(x,y,z,6);sum+=j>=0?Math.min(d,12):12;n++;}
         return r.err+(n?sum/n:12);};
       let best=null;for(const k of ks){const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(!best||e<best.err)best={k,err:e,f,pts,g};}
-      if(!body.length){ /* refine round the best size */
-        for(const m of [0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
+      if(!body.length||around){ /* refine round the best size */
+        for(const m of around?[0.965,1.035]:[0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
       (window._spcDbg=window._spcDbg||{}).sizeTrials=ks;
-      fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;}}
+      fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;
+      /* the colors were lined up with the figure at its first size: at a new size they are lined up again */
+      if(!photoOnly&&isFinite(k0)&&Math.abs(best.k/k0-1)>0.01){await lineUp();G=C.grid(figPts.p,al.diag/80);}}}
   const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
   const errs=[];
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
@@ -342,6 +351,22 @@ async function run(){S.patterned=false;
          const Pm=C.mul4(T(...cg),C.mul4(Mi,T(-cb[0],-cb[1],-cb[2]))),M0=C.mul4(Fm,C.mul4(regM[good],Pm));
          const r2=C.icp(P,G,figPts.p,M0,30,false,4,al.diag/10);if(isFinite(r2.err)&&(!best||r2.err<best.err))best=r2;}
        if(best&&okM(best.M)&&best.err<errs[bad]*1.5){regM[bad]=best.M;errs[bad]=best.err;((window._spcDbg=window._spcDbg||{}).relevel=window._spcDbg.relevel||[]).push(S.parts[bad].name+" (mirror)");}}}}
+  /* a round head (a helmet, a dome) fits the figure almost as well at any turn, and the fit stops at the first turn that is
+     nearly right. It is tried at every turn about the figure's upright, on a dense copy of the figure's head, and the best kept */
+  if(parted&&!window._spcNoHeadTurn){for(const pi of active){const p=S.parts[pi];if(!/head|helmet/i.test(p.name)||!regM[pi])continue;
+    logS(`Turning ${p.name} to face the right way…`);await tick();
+    const smp=C.samplePts(p.m,C.mul4(regM[pi],p.M),3000,C.RNG(7)).p,P=[];let c=[0,0,0],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<smp.length;i+=3){P.push([smp[i],smp[i+1],smp[i+2]]);for(let k=0;k<3;k++){c[k]+=smp[i+k];lo[k]=Math.min(lo[k],smp[i+k]);hi[k]=Math.max(hi[k],smp[i+k]);}}c=c.map(x=>x/P.length);
+    const tot=fig.reduce((s,q)=>s+q.m.f.length/3,0),rng=C.RNG(17),hp=[];
+    fig.forEach(q=>{const a=C.samplePts(q.m,q.M,Math.max(2000,Math.round(500000*(q.m.f.length/3)/tot)),rng).p;for(let i=0;i<a.length;i+=3)if(a[i]>lo[0]-4&&a[i]<hi[0]+4&&a[i+1]>lo[1]-4&&a[i+1]<hi[1]+4&&a[i+2]>lo[2]-4&&a[i+2]<hi[2]+4)hp.push(a[i],a[i+1],a[i+2]);});
+    if(hp.length<3000)continue;const HP=Float32Array.from(hp),Gh=C.grid(HP,1.0);
+    const T=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],I=T(0,0,0);let best=null,e0=Infinity;const tr=[];
+    for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1];
+      const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));const r=C.icp(P,Gh,HP,a?M0:I,30,false,4,4);if(!isFinite(r.err))continue;tr.push([a,+r.err.toFixed(3)]);
+      if(a===0)e0=r.err;if(!best||r.err<best.err)best={a,err:r.err,M:r.M};}
+    (window._spcDbg=window._spcDbg||{}).headTurn={e0,best:best&&[best.a,best.err],tr};
+    if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    else if(best&&best.a===0)regM[pi]=C.mul4(best.M,regM[pi]);}}
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
     if(!active.includes(pi)){raws.push(null);continue;}
     let Mx=null;
@@ -1043,7 +1068,7 @@ function bridgeStripes(active,hid){const rep=[];const pl=S.regions.map(r=>C.lab(
       /* shortest path over the surface between the two ends */
       const dd=new Map([[best.ta,0]]),prev=new Map(),heap=[[0,best.ta]],done=new Set();let found=false;
       while(heap.length){const [dc,t]=hpop(heap);if(done.has(t))continue;done.add(t);if(t===best.tb){found=true;break;}if(dc>best.dist*1.8)break;
-        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u])continue;const nd=dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
+        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u])continue;const nd=Math.fround(dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
       if(!found)continue;
       const path=[];for(let t=best.tb;t!==undefined;t=prev.get(t))path.push(t);
       /* paint it as wide as the stripe */
@@ -1058,7 +1083,7 @@ function bridgeStripes(active,hid){const rep=[];const pl=S.regions.map(r=>C.lab(
       while(heap.length){const [dc,t]=hpop(heap);if(done.has(t))continue;done.add(t);if(dc>8)break;
         if(t!==te){const q=P3(t),v=[q[0]-pe[0],q[1]-pe[1],q[2]-pe[2]],l=Math.hypot(...v)||1,cs=(v[0]*dirE[0]+v[1]*dirE[1]+v[2]*dirE[2])/l;
           if(l>0.4&&cs>0.7){if(S.label[o+t]===a.L&&!inRun.has(t)){goal=t;break;}if(dc<=3){let edge=false;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&hid[o+u])edge=true;}if(edge){goal=t;break;}}}}
-        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u]||inRun.has(u))continue;const nd=dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
+        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||done.has(u)||hid[o+u]||inRun.has(u))continue;const nd=Math.fround(dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<(dd.has(u)?dd.get(u):Infinity)){dd.set(u,nd);prev.set(u,t);hpush(heap,[nd,u]);}}}
       if(goal<0)continue;const path=[];for(let t=goal;t!==undefined;t=prev.get(t))path.push(t);
       const half=a.w/2,set=new Set(path);let fr=path.slice();
       for(let r=0;r<8&&fr.length;r++){const nx=[];for(const t of fr)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||set.has(u)||hid[o+u])continue;let near=false;for(const q of path){if(Math.hypot(g.c[u*3]-g.c[q*3],g.c[u*3+1]-g.c[q*3+1],g.c[u*3+2]-g.c[q*3+2])<half){near=true;break;}}if(near){set.add(u);nx.push(u);}}fr=nx;}
@@ -1345,7 +1370,7 @@ function shoulderPiping(active,regM,hid){const rep=[];let W_=1.4;
      torso, it has nothing to outline and must not touch the chest (on a two-color figure it once turned the whole chest to the base paint) */
   {let nr=0;for(let t=0;t<n;t++)if(S.label[o+t]===RED)nr++;let ea=0;for(const [,t] of q)ea+=A[o+t];let ta=0;for(let t=0;t<n;t++)ta+=A[o+t];if(!q.length||nr<0.02*n||ea<0.005*ta){rep.push(`no emblem (emblem faces ${q.length}, stripe faces ${nr}/${n})`);(window._spcDbg=window._spcDbg||{}).shoulder=rep;return;}}
   const dist=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
-  {const h=[];for(const x of q)hpush(h,x);while(h.length){const [d,t]=hpop(h);if(d>dE[t])continue;if(d>4)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=d+dist(t,u);if(nd<dE[u]){dE[u]=nd;hpush(h,[nd,u]);}}}}
+  {const h=[];for(const x of q)hpush(h,x);while(h.length){const [d,t]=hpop(h);if(d>dE[t])continue;if(d>4)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=Math.fround(d+dist(t,u));if(nd<dE[u]){dE[u]=nd;hpush(h,[nd,u]);}}}}
   /* stray bits of the stripe paint (not the emblem's outline, the largest piece of it) go to the base paint */
   let cleared=0;{const comp=new Int32Array(n).fill(-1),sizes=[];for(let s0=0;s0<n;s0++){if(comp[s0]>=0||S.label[o+s0]!==RED)continue;const id=sizes.length,c=[s0];comp[s0]=id;
       for(let h2=0;h2<c.length;h2++){const t=c[h2];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&comp[u]<0&&S.label[o+u]===RED){comp[u]=id;c.push(u);}}}sizes.push(c.length);}
@@ -1606,7 +1631,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
        not stripe: it is left as it is, and the stripe is drawn to meet it */
     const blw=S.below&&S.below[pi];const bl2=blw?new Uint8Array(n):null;
     if(blw){const dd=new Float64Array(n).fill(Infinity),h=[];for(let t=0;t<n;t++)if(blw[t]){bl2[t]=1;dd[t]=0;hpush(h,[0,t]);}
-      while(h.length){const [dc,t]=hpop(h);if(dc>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||S.label[o+u]!==P)continue;const nd=dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(nd<dd[u]&&nd<=0.3){dd[u]=nd;hpush(h,[nd,u]);}}}
+      while(h.length){const [dc,t]=hpop(h);if(dc>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||S.label[o+u]!==P)continue;const nd=Math.fround(dc+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<dd[u]&&nd<=0.3){dd[u]=nd;hpush(h,[nd,u]);}}}
       for(let t=0;t<n;t++){if(dd[t]<=0.3)bl2[t]=1;if(inS[t]&&bl2[t]){inS[t]=0;nS--;}}}
     let LA=[0,0,1];
     /* piping runs along the limb: a run of the stripe paint going round it (a rim band, a cuff) is not stripe */
@@ -1620,7 +1645,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     if(nS<30){rep.push(S.parts[pi].name+" few");continue;}
     const RID=S.rid&&S.rid[pi];const D=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
     const geo=(src,useR)=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);
-      while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(dc>600)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||(blw&&blw[u]))continue;const nd=dc+D(t,u)*(inS[u]?1:3)*(useR&&RID&&RID[u]<=0.03?2.5:1);if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};}; /* (the sculpted cord is the cheapest way)*/
+      while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(dc>600)break;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||(blw&&blw[u]))continue;const nd=Math.fround(dc+D(t,u)*(inS[u]?1:3)*(useR&&RID&&RID[u]<=0.03?2.5:1));if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};}; /* (the sculpted cord is the cheapest way)*/
     /* its two far ends, and the way between them (side bits off it are left out) */
     /* seed in the biggest connected piece of it (a stray face alone would find no way anywhere) */
     let s0=-1;const cp=new Int32Array(n).fill(-1);{let best=0;for(let a0=0;a0<n;a0++){if(!inS[a0]||cp[a0]>=0)continue;const c=[a0];cp[a0]=a0;for(let h=0;h<c.length;h++){const t=c[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&inS[u]&&cp[u]<0){cp[u]=a0;c.push(u);}}}if(c.length>best){best=c.length;s0=a0;}}}
@@ -1656,7 +1681,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
       if(best>=0){/* away from the glove along the arm */let gx=0,gy=0,gz=0,gn=0,ax=0,ay=0,az=0,an=0;for(let t=0;t<n;t++){if(hid[o+t])continue;if(blw[t]){gx+=g.c[t*3];gy+=g.c[t*3+1];gz+=g.c[t*3+2];gn++;}else{ax+=g.c[t*3];ay+=g.c[t*3+1];az+=g.c[t*3+2];an++;}}
         const up=[ax/an-gx/gn,ay/an-gy/gn,az/an-gz/gn];let top=-1,tv=-Infinity;for(let t=0;t<n;t++)if(cp2[t]===best){const v=g.c[t*3]*up[0]+g.c[t*3+1]*up[1]+g.c[t*3+2]*up[2];if(v>tv){tv=v;top=t;}}
         const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[top]=0;hpush(h,[0,top]);let hit=-1;
-        while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(blw[t]){hit=t;break;}for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;const nd=dc+D(t,u)*(BAND[u]?1:12);if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}
+        while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;if(blw[t]){hit=t;break;}for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;const nd=Math.fround(dc+D(t,u)*(BAND[u]?1:12));if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}
         if(hit>=0){let pp=[];for(let t=pv[hit];t>=0;t=pv[t])pp.push(t); /* (glove end first) */
           /* pp runs glove to top: from the top end, cut back to where it runs along the arm (a cord round the top of
              the cap, or the cap's cut seam, is not the stripe) */
@@ -1669,7 +1694,7 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     /* on a leg likewise: the sculpted cord the line found is followed end to end, keeping to it */
     if(!onCord&&!isArm&&RID){const BAND=alongBand(g,cordBand(g,RID,t=>hid[o+t]),LA,A,o);const inP=new Uint8Array(n);for(const t of path)inP[t]=1;
       const cp2=new Int32Array(n).fill(-1);let best=-1,bs=0;for(let a0=0;a0<n;a0++){if(!BAND[a0]||cp2[a0]>=0||(blw&&blw[a0]))continue;const c=[a0];cp2[a0]=a0;let ov=0;for(let h=0;h<c.length;h++){const t=c[h];if(inP[t])ov++;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&BAND[u]&&cp2[u]<0&&!(blw&&blw[u])&&!hid[o+u]){cp2[u]=a0;c.push(u);}}}if(ov>bs){bs=ov;best=a0;}}
-      if(best>=0&&bs>path.length*0.4){const gd=src=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||cp2[u]!==best)continue;const nd=dc+D(t,u);if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};};
+      if(best>=0&&bs>path.length*0.4){const gd=src=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);while(h.length){const [dc,t]=hpop(h);if(dc>d[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||cp2[u]!==best)continue;const nd=Math.fround(dc+D(t,u));if(nd<d[u]){d[u]=nd;pv[u]=t;hpush(h,[nd,u]);}}}return {d,pv};};
         let r1=gd(best),a1=best;for(let t=0;t<n;t++)if(cp2[t]===best&&r1.d[t]>r1.d[a1])a1=t;const r2=gd(a1);let b1=a1;for(let t=0;t<n;t++)if(cp2[t]===best&&r2.d[t]>r2.d[b1])b1=t;
         const pp=[];for(let t=b1;t>=0;t=r2.pv[t])pp.push(t);
         /* it runs along the leg: ends where it turns across (round a hip top or a knee) are cut */
@@ -2909,7 +2934,7 @@ function trimStrips(active,regM){const rep=[];
     /* only the surface within 3 mm of trim is looked at */
     const dc=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
     const near=new Float32Array(n).fill(Infinity);{const H0=heap(),TS=new Set(trims);for(let t=0;t<n;t++)if(TS.has(S.label[o+t])){near[t]=0;H0.push(0,t);}
-      while(H0.size){const [d0,t]=H0.pop();if(d0>near[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=d0+dc(t,u);if(nd<near[u]&&nd<=3){near[u]=nd;H0.push(nd,u);}}}}
+      while(H0.size){const [d0,t]=H0.pop();if(d0>near[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=Math.fround(d0+dc(t,u));if(nd<near[u]&&nd<=3){near[u]=nd;H0.push(nd,u);}}}}
     /* raise */
     const cell=1.2,grid=new Map(),key=(x,y,z)=>((Math.floor(x/cell)+512)*1024+(Math.floor(y/cell)+512))*1024+(Math.floor(z/cell)+512);
     for(let t=0;t<n;t+=3){if(near[t]>4.5&&near[t]!==Infinity)continue;if(near[t]===Infinity)continue;const k=key(g.c[t*3],g.c[t*3+1],g.c[t*3+2]);let b=grid.get(k);if(!b){b=[];grid.set(k,b);}b.push(t);}
@@ -2925,7 +2950,7 @@ function trimStrips(active,regM){const rep=[];
     /* depth inside the raised area */
     const dist=new Float32Array(n).fill(Infinity),H=heap();
     for(let t=0;t<n;t++){if(!raw[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!raw[u]){dist[t]=0;H.push(0,t);break;}}}
-    while(H.size){const [d0,t]=H.pop();if(d0>dist[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u])continue;const nd=d0+dc(t,u);if(nd<dist[u]&&nd<=1.6){dist[u]=nd;H.push(nd,u);}}}
+    while(H.size){const [d0,t]=H.pop();if(d0>dist[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u])continue;const nd=Math.fround(d0+dc(t,u));if(nd<dist[u]&&nd<=1.6){dist[u]=nd;H.push(nd,u);}}}
     const thin=new Uint8Array(n);for(let t=0;t<n;t++)thin[t]=raw[t]&&above[t]&&dist[t]<=1.0?1:0;
     for(const T of trims){
       /* a trim paint sits mostly on raised surface; a paint that doesn't is no trim */
@@ -2937,17 +2962,17 @@ function trimStrips(active,regM){const rep=[];
       if(!pick.length)continue;const P=new Set(pick);
       /* the other edge of the same stripe: a raised line running alongside a picked strip, within 2.5 mm */
       {const dn=new Float32Array(n).fill(Infinity),H5=heap();for(let t=0;t<n;t++)if(comp[t]>=0&&P.has(comp[t])){dn[t]=0;H5.push(0,t);}
-       while(H5.size){const [d0,t]=H5.pop();if(d0>dn[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=d0+dc(t,u);if(nd<dn[u]&&nd<=2.5){dn[u]=nd;H5.push(nd,u);}}}
+       while(H5.size){const [d0,t]=H5.pop();if(d0>dn[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const nd=Math.fround(d0+dc(t,u));if(nd<dn[u]&&nd<=2.5){dn[u]=nd;H5.push(nd,u);}}}
        const tot2=new Map(),cl=new Map();for(let t=0;t<n;t++){const c2=comp[t];if(c2<0||P.has(c2))continue;tot2.set(c2,(tot2.get(c2)||0)+1);if(dn[t]<Infinity)cl.set(c2,(cl.get(c2)||0)+1);}
        for(const [c2,x] of tot2)if(x>100&&(cl.get(c2)||0)>0.6*x)P.add(c2);}
       const dd=new Float32Array(n).fill(Infinity),H2=heap();for(let t=0;t<n;t++)if(comp[t]>=0&&P.has(comp[t])){dd[t]=0;H2.push(0,t);}
-      while(H2.size){const [d0,t]=H2.pop();if(d0>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u]||!above[u])continue;const nd=d0+dc(t,u);if(nd<dd[u]&&nd<=1.5){dd[u]=nd;H2.push(nd,u);}}}
+      while(H2.size){const [d0,t]=H2.pop();if(d0>dd[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!raw[u]||!above[u])continue;const nd=Math.fround(d0+dc(t,u));if(nd<dd[u]&&nd<=1.5){dd[u]=nd;H2.push(nd,u);}}}
       const inS=new Uint8Array(n);for(let t=0;t<n;t++)if(dd[t]<Infinity)inS[t]=1;
       /* close the strip: a groove down the middle of a stripe, or a gap between two edge ridges, is part of it */
       {const CR=1.6,dil=new Float32Array(n).fill(Infinity),H3=heap();for(let t=0;t<n;t++)if(inS[t]){dil[t]=0;H3.push(0,t);}
-       while(H3.size){const [d0,t]=H3.pop();if(d0>dil[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!above[u])continue;const nd=d0+dc(t,u);if(nd<dil[u]&&nd<=CR){dil[u]=nd;H3.push(nd,u);}}}
+       while(H3.size){const [d0,t]=H3.pop();if(d0>dil[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!above[u])continue;const nd=Math.fround(d0+dc(t,u));if(nd<dil[u]&&nd<=CR){dil[u]=nd;H3.push(nd,u);}}}
        const ero=new Float32Array(n).fill(Infinity),H4=heap();for(let t=0;t<n;t++)if(dil[t]===Infinity){for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&dil[u]<Infinity&&ero[u]>0){ero[u]=0;H4.push(0,u);}}}
-       while(H4.size){const [d0,t]=H4.pop();if(d0>ero[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||dil[u]===Infinity)continue;const nd=d0+dc(t,u);if(nd<ero[u]&&nd<=CR){ero[u]=nd;H4.push(nd,u);}}}
+       while(H4.size){const [d0,t]=H4.pop();if(d0>ero[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||dil[u]===Infinity)continue;const nd=Math.fround(d0+dc(t,u));if(nd<ero[u]&&nd<=CR){ero[u]=nd;H4.push(nd,u);}}}
        for(let t=0;t<n;t++)if(!inS[t]&&dil[t]<Infinity&&ero[t]===Infinity)inS[t]=1;}
       let ch=0;for(let t=0;t<n;t++)if(inS[t]&&S.label[o+t]!==T){S.label[o+t]=T;ch++;}
       /* spill: trim on flat surface (or on a speck of raised noise) next to a strip goes back */
@@ -2995,7 +3020,7 @@ function mirrorTrim(active,regM){const rep=[];const nm=pi=>S.parts[pi].name.toLo
       /* the cuff edge is left as the strip rule made it: no copying within 3 mm of the paint above the boot */
       const nearTop=new Uint8Array(gd.n);{const q=[],dist=new Float32Array(gd.n).fill(Infinity),nbD=S.nb[dst];
         for(let t=0;t<gd.n;t++){const c2=S.label[od+t];if(c2!==T&&!hosts.has(c2)){dist[t]=0;q.push(t);}}
-        for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbD[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gd.c[t*3]-gd.c[u*3],gd.c[t*3+1]-gd.c[u*3+1],gd.c[t*3+2]-gd.c[u*3+2]);if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
+        for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbD[t*3+e];if(u<0)continue;const nd=Math.fround(dist[t]+Math.hypot(gd.c[t*3]-gd.c[u*3],gd.c[t*3+1]-gd.c[u*3+1],gd.c[t*3+2]-gd.c[u*3+2]));if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
         for(let t=0;t<gd.n;t++)if(dist[t]<=3)nearTop[t]=1;}
       let zd=Infinity;for(let t=0;t<gd.n;t++)zd=Math.min(zd,gd.c[t*3+2]);
       for(let t=0;t<gd.n;t++){const cur=S.label[od+t];if(cur!==T&&!hosts.has(cur))continue;if(nearTop[t])continue;
@@ -3019,7 +3044,7 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
     /* the cuff stays as the strip rule made it: no copying within 3 mm of the paint above the boot */
     const nearTop=new Uint8Array(gC.n);{const dist=new Float32Array(gC.n).fill(Infinity),q=[],nbC=S.nb[Cf];
       for(let t=0;t<gC.n;t++)if(!boot.has(S.label[oC+t])){dist[t]=0;q.push(t);}
-      for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbC[t*3+e];if(u<0)continue;const nd=dist[t]+Math.hypot(gC.c[t*3]-gC.c[u*3],gC.c[t*3+1]-gC.c[u*3+1],gC.c[t*3+2]-gC.c[u*3+2]);if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
+      for(let h2=0;h2<q.length;h2++){const t=q[h2];for(let e=0;e<3;e++){const u=nbC[t*3+e];if(u<0)continue;const nd=Math.fround(dist[t]+Math.hypot(gC.c[t*3]-gC.c[u*3],gC.c[t*3+1]-gC.c[u*3+1],gC.c[t*3+2]-gC.c[u*3+2]));if(nd<dist[u]-1e-4&&nd<=3){dist[u]=nd;q.push(u);}}}
       for(let t=0;t<gC.n;t++)if(dist[t]<=3)nearTop[t]=1;}
     for(let t=0;t<gC.n;t++){const cur=S.label[oC+t];if(!boot.has(cur)||nearTop[t])continue;const [j,d]=G.near(gC.c[t*3],gC.c[t*3+1],gC.c[t*3+2],3);if(j<0||d>0.6)continue;
       if(gC.fn[t*3]*gR.fn[j*3]+gC.fn[t*3+1]*gR.fn[j*3+1]+gC.fn[t*3+2]*gR.fn[j*3+2]<0.7)continue;hit++;
