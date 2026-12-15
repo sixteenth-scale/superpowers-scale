@@ -445,6 +445,20 @@ async function run(){S.patterned=false;
   const ids=[...new Set(lab)].filter(x=>x>=0);const remap=new Map(ids.map((x,i)=>[x,i]));remap.set(-1,-1);
   S.label=Int32Array.from(lab,x=>remap.get(x));
   S.regions=ids.map((x,i)=>({id:i,rgb:regs[x].rgb,fil:-1,area:0,dE:0,patch:false}));
+  /* a color that is a mix of two main colors (the blur where a colored model's red meets its white) and would print in the
+     same filament as one of them is that paint, not a paint of its own: left apart, the later steps treat it as a small
+     stray color and hand it to whichever neighbor is bigger (a red shoulder pad went white that way) */
+  if(!window._spcNoMixMerge){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const tot=ar.reduce((a,b)=>a+b,0);
+    const fc=(((S.project&&S.project.ps)||{}).filament_colour||[]).filter(h=>/^#[0-9A-Fa-f]{6}/.test(h)).map(h=>C.lab(...C.hex2rgb(h.slice(0,7))));
+    const pl=fc.length>=2?fc:C.PAL.filter(f=>f.owned!==false).map(f=>C.lab(...C.hex2rgb(f.hex)));
+    const near=l=>{let b=-1,bd=Infinity;pl.forEach((q,i)=>{const d=C.dE(l,q);if(d<bd){bd=d;b=i;}});return b;};
+    const LB=S.regions.map(r=>C.lab(...r.rgb)),nf=LB.map(near),big=S.regions.map((r,i)=>i).filter(i=>ar[i]>=0.1*tot),to=new Map();
+    if(pl.length>=2)for(let x=0;x<S.regions.length;x++){if(ar[x]<=0||ar[x]>=0.05*tot)continue;let best=-1,bd=Infinity;
+      for(const y of big){if(y===x||nf[y]!==nf[x])continue;for(const z of big){if(z===y||z===x)continue;
+        const d=[0,1,2].map(k=>LB[z][k]-LB[y][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;const t=[0,1,2].reduce((s,k)=>s+(LB[x][k]-LB[y][k])*d[k],0)/dd;if(t<0.08||t>0.6)continue;
+        const res=Math.hypot(...[0,1,2].map(k=>LB[x][k]-LB[y][k]-t*d[k]));if(res<=15&&res<bd){bd=res;best=y;}}}
+      if(best>=0)to.set(x,best);}
+    if(to.size){for(let i=0;i<S.nFaces;i++){const t=to.get(S.label[i]);if(t!=null)S.label[i]=t;}(window._spcDbg=window._spcDbg||{}).mixMerge=[...to].map(([x,y])=>[C.rgb2hex(S.regions[x].rgb),C.rgb2hex(S.regions[y].rgb),Math.round(ar[x])]);}}catch(e){console.warn('mixMerge',e);}}
   /* with photos, the paints come from the photos, not from Meshy's colors (which carry its shadows and
      guesses); each face starts on the photo paint nearest its Meshy color */
   if(S.images.length&&(window._spcPhotoPalette||photoOnly)){try{const pal=await photoPalette(S.images);
