@@ -14051,15 +14051,22 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
     if(!window._spcNoBodyRoles&&!window._spcNoRoleSnap)for(const [name,kind] of [['caps and chest piece','cap'],['belt','belt']]){const r=roles.get(name);if(!r)continue;let ch=0;
       try{for(const [o,mask] of r.faces){const J=jobs.find(j=>j.o===o);if(J)ch+=snapMask(J,mask,kind);}}catch(e){console.warn('roleSnap',e);}rt.push([name,'edge to sculpted parts',ch]);}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
+      /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
+         are two answers, and read together the bigger one hid the smaller */
+      const armF=r.faces.filter(([o])=>{const J=jobs.find(j=>j.o===o);return J&&/(^|[^a-z])arm([^a-z]|$)/i.test(J.name);}),restF=r.faces.filter(x=>!armF.includes(x));
+      const groups=name==='caps and chest piece'&&armF.length&&restF.length&&!window._spcNoCapSplit?[restF,armF]:[r.faces];let prev0=null;
+      for(const F_ of groups){
       const skip=new Set();if(name==='caps and chest piece')for(const en of ['emblem field','emblem']){const e=roles.get(en);if(e)for(const [o,mask] of e.faces)for(let t=0;t<mask.length;t++)if(mask[t])skip.add(o+t);}
-      const each=f=>{for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
+      const each=f=>{for(const [o,mask] of F_)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
       const st=stat(each);if(!st||st.a<minA){rt.push([name,'unseen']);continue;}
       const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0,ct=0;for(const [k,v] of cnt){ct+=v;if(v>cv){cv=v;cur=k;}}
       if(cur<0)continue;inRole.fill(0);each(i=>{inRole[i]=1;});regStat.clear();
       /* only a region that reads plainly unlike what its pieces mostly wear is a part of its own: relief on a plain suit stays the suit */
-      let plain=false;{const os=new Set(r.faces.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
-        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);}
-      let T=-1,bd=Infinity,info=null;if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
+      let plain=false,toSur=-1;{const os=new Set(F_.map(x=>x[0])),sc=new Map();for(const J of jobs)if(os.has(J.o))for(let t=0;t<J.n;t++){const i=J.o+t,l=S.label[i];if(l>=0&&!inRole[i]&&!hid[i])sc.set(l,(sc.get(l)||0)+A[i]);}
+        let sur=-1,sv=0;for(const [k,v] of sc)if(v>sv){sv=v;sur=k;}const q=sur>=0?ofReg(sur):null;plain=!q||!gap(st,q);
+        /* it reads like what its pieces mostly wear, yet wears a paint that reads plainly otherwise: it takes the pieces' paint */
+        if(plain&&q&&sur!==cur){const qc=ofReg(cur);if(qc&&gap(st,qc)&&!far(st,q).far)toSur=sur;}}
+      let T=-1,bd=Infinity,info=null;if(toSur>=0){T=toSur;plain=false;}else if(plain)T=cur;else for(let k=0;k<S.regions.length;k++){if(!(S.regions[k].area>0)&&!made.some(m=>m.L===k))continue;const q=ofReg(k);if(!q||q.a<5)continue;const f=far(st,q);if(!f.far&&f.d<bd){bd=f.d;T=k;info=[q.lab.map(Math.round),+f.z.toFixed(2),+f.d.toFixed(1)];}}
       let how='reads like a paint on the figure';
       if(T<0){const q=ofReg(cur);if(!q||q.a<0.25*st.a){T=cur;how='its own paint';}
         else{T=S.regions.length;S.regions.push({id:T,rgb:lab2rgb(st.lab),fil:-1,area:0,dE:0,patch:false,role:name});how='new paint';}}
@@ -14067,7 +14074,7 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       /* the photos can sit a little off the sculpt: a color seen on and right around the region (within 3 mm) that none of
          the paints bordering it explains is the region's own color, displaced by the fit */
       if(T===cur&&name!=='caps and chest piece'){try{const zone=[];
-        for(const J of jobs){const pr=r.faces.find(x=>x[0]===J.o);if(!pr)continue;const g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],pr[1],3.0);for(let t=0;t<J.n;t++){const i=J.o+t;if(dz[t]<=3.0&&!hid[i]&&(!sn||sn[i]))zone.push(i);}}
+        for(const J of jobs){const pr=F_.find(x=>x[0]===J.o);if(!pr)continue;const g=pieceGeo(J.pi,null),dz=RULES.geo(g,S.nb[J.pi],pr[1],3.0);for(let t=0;t<J.n;t++){const i=J.o+t;if(dz[t]<=3.0&&!hid[i]&&(!sn||sn[i]))zone.push(i);}}
         const inZ=new Uint8Array(S.nFaces);let za=0;const zc=new Map();for(const i of zone){inZ[i]=1;za+=A[i];const l=S.label[i];if(l>=0)zc.set(l,(zc.get(l)||0)+A[i]);}
         const bord=[];for(const [k,v] of zc)if(v>=0.1*za){const q=stat(f=>{for(const J of jobs)for(let t=0;t<J.n;t++){const i=J.o+t;if(S.label[i]===k&&!inZ[i])f(i);}});if(q&&q.a>=5)bord.push(q);}
         if(bord.length){const zf=(i,q)=>{const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);return Math.hypot((l[0]-q.lab[0])/(2*Math.max(5,q.sd[0])),(l[1]-q.lab[1])/Math.max(2.5,q.sd[1]),(l[2]-q.lab[2])/Math.max(2.5,q.sd[2]));};
@@ -14080,9 +14087,10 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             if(T2<0){T2=S.regions.length;S.regions.push({id:T2,rgb:lab2rgb(os.lab),fil:-1,area:0,dE:0,patch:false,role:name});}
             T=T2;how='its color seen beside it';made[made.length-1]={L:T,st:os};info=[os.lab.map(Math.round),+os.a.toFixed(1)];}}}catch(e){console.warn('roleZone',e);}}
       if(T===cur&&(plain||cv>=0.97*ct)){rt.push([name,plain?'reads like its surroundings':'as painted',st.lab.map(Math.round),info]);continue;}
-      r.prev=r.faces.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];});
+      prev0=(prev0||[]).concat(F_.map(([o,mask])=>{const lab=[];for(let t=0;t<mask.length;t++)if(mask[t])lab.push(S.label[o+t]);return [o,mask,Int32Array.from(lab)];}));r.prev=prev0;
       let n2=0;each(i=>{if(S.label[i]!==T&&!(S.keepHard&&S.keepHard[i])){S.label[i]=T;n2++;}});r.region=T;r.suggest=T;
       rt.push([name,how,st.lab.map(Math.round),info,+st.a.toFixed(1),n2,T]);rep.push(`${name}: one paint (${how}), ${n2} faces repainted`);}
+      if(groups.length>1&&r.prev){/* undo data covers every part of the role */}}
     /* a glove or a boot does not wear the sleeve's color: below its cuff, patches of the suit's paint (a hand photographed
        against the thigh reads the thigh) take the paint most of that glove or boot wears. Trim in any other paint stays. */
     if(!window._spcNoGloveSuit&&suit>=0){const r=roles.get('boots and gloves');if(r)for(const [o,mask] of r.faces){const cnt=new Map();let tot=0;
