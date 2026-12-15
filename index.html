@@ -9894,10 +9894,12 @@ async function run(){S.patterned=false;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
-    const ap=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!/rigid|pin|peg|coupon|wing|mace|cape|weapon|shield|staff|sword|gun|base|stand/i.test(p.name)&&/head|torso|chest|body|arm|thigh|calf|leg|shin|foot|boot|hand/i.test(p.name))), /* body parts only: accessories don't count */af=sumA(fig);let k=Math.sqrt(ap/af/1.06); /* all the parts in the file, ticked or not */
+    /* an alternate version of a piece (02b beside 02: a second torso) is the same part of the body twice, and counts once */
+    const alt=p=>{const m=/(?:^|_)(\d+)[a-z](?:_|$)/i.exec(p.name);return !!m&&S.parts.some(q=>q!==p&&new RegExp('(?:^|_)0*'+(+m[1])+'(?:_|$)').test(q.name));};
+    const ap=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!alt(p)&&!/rigid|pin|peg|coupon|wing|mace|cape|weapon|shield|staff|sword|gun|base|stand/i.test(p.name)&&/head|torso|chest|body|arm|thigh|calf|leg|shin|foot|boot|hand/i.test(p.name))), /* body parts only: accessories don't count */af=sumA(fig);let k=Math.sqrt(ap/af/1.06); /* all the parts in the file, ticked or not */
     /* the one-piece figure may carry the accessories too (wings, a cape): then the parts' whole area is the one to compare. Both
        readings are kept, and the one the torso fits is used (below) */
-    const apAll=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!/rigid|pin|peg|coupon/i.test(p.name)));
+    const apAll=sumA(S.parts.filter((p,i)=>i!==S.figPart&&!alt(p)&&!/rigid|pin|peg|coupon/i.test(p.name)));
     /* a vehicle or playset has no body-part names: then every piece counts (a zero here scaled the whole model to a point) */
     if(!(ap>0))k=Math.sqrt(apAll/af/1.06);
     S._figK=[k,Math.sqrt(apAll/af/1.06)];S._fig0=fig;
@@ -9952,6 +9954,10 @@ async function run(){S.patterned=false;
     /* which size of the figure is right: the one the torso (the biggest body piece) sits on with the least error */
     let ks=[...new Set([1,...(S._figK||[])].filter(x=>isFinite(x)&&x>0.5&&x<2).map(x=>+x.toFixed(2)))].filter((x,i,a)=>a.findIndex(y=>Math.abs(y-x)<0.04)===i);
     const body=active.filter(i=>/torso|chest|body/i.test(S.parts[i].name));
+    /* the area reading is a first guess (cut faces, pegs and spare pieces all move it): when the figure had to be resized,
+       sizes round that guess are tried too, and the one the torso lies on best is kept */
+    const k0=(window._spcDbg||{}).figScale;let around=false;
+    if(body.length&&S._fig0&&isFinite(k0)&&k0>0&&(k0>1.25||k0<0.8)&&!window._spcNoSizeTry){ks=[0.8,0.87,0.94,1,1.07,1.15,1.25].map(m=>+(k0*m).toFixed(3));around=true;}
     const diagOf=p=>{const v=C.xf(p.M,p.m.v);const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<lo[k])lo[k]=v[i+k];if(v[i+k]>hi[k])hi[k]=v[i+k];}return Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);};
     if(!body.length&&S._fig0){
       /* a vehicle or playset: its whole-model copy can be at any size (a 160 mm reference for 400 mm of parts), and its parts are
@@ -9969,8 +9975,8 @@ async function run(){S.patterned=false;
         let n=0,sum=0;for(let i=0;i<pts.p.length;i+=3){const x=pts.p[i],y=pts.p[i+1],z=pts.p[i+2];if(x<lo[0]-1||x>hi[0]+1||y<lo[1]-1||y>hi[1]+1||z<lo[2]-1||z>hi[2]+1)continue;const [j,d]=g2.near(x,y,z,6);sum+=j>=0?Math.min(d,12):12;n++;}
         return r.err+(n?sum/n:12);};
       let best=null;for(const k of ks){const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(!best||e<best.err)best={k,err:e,f,pts,g};}
-      if(!body.length){ /* refine round the best size */
-        for(const m of [0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
+      if(!body.length||around){ /* refine round the best size */
+        for(const m of around?[0.965,1.035]:[0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
       (window._spcDbg=window._spcDbg||{}).sizeTrials=ks;
       fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;}}
   const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
