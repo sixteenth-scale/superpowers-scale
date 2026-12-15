@@ -275,9 +275,10 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
   if(!window._spcNoRoleTrue){try{
     const ev=(S.photoTrue&&S.seen&&S.seen===S.photoSeen)?S.photoTrue:S.raw,sn=S.seen,inRole=new Uint8Array(S.nFaces),rt=[];
     const wmed=(x,w,ix)=>{ix.sort((a,b)=>x[a]-x[b]);let tot=0;for(const i of ix)tot+=w[i];let c=0;for(const i of ix){c+=w[i];if(c>=tot/2)return x[i];}return 0;};
-    const stat=each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
+    const statOf=(ev,sn)=>each=>{const L=[],a=[],b=[],w=[];each(i=>{if(hid[i]||(sn&&!sn[i]))return;const l=C.lab(ev[i*3],ev[i*3+1],ev[i*3+2]);L.push(l[0]);a.push(l[1]);b.push(l[2]);w.push(A[i]);});
       if(!w.length)return null;const ix=()=>Array.from(w.keys()),m=[wmed(L,w,ix()),wmed(a,w,ix()),wmed(b,w,ix())],sd=[L,a,b].map((x,k)=>1.4826*wmed(x.map(v=>Math.abs(v-m[k])),w,ix()));
       let ar=0;for(const v of w)ar+=v;return {lab:m,sd,a:ar};};
+    const stat=statOf(ev,sn);
     const far=(x,y)=>{const s=k=>Math.max(2.5,Math.hypot(x.sd[k],y.sd[k])/Math.SQRT2);
       const z=Math.hypot((x.lab[0]-y.lab[0])/(2*Math.max(5,s(0))),(x.lab[1]-y.lab[1])/s(1),(x.lab[2]-y.lab[2])/s(2)),d=Math.hypot(0.5*(x.lab[0]-y.lab[0]),x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);return {z,d,far:z>=2&&d>=6};};
     const lab2rgb=l=>{const fy=(l[0]+16)/116,fx=fy+l[1]/500,fz=fy-l[2]/200,f=t=>t>6/29?t*t*t:3*(6/29)*(6/29)*(t-4/29),X=0.95047*f(fx),Y=f(fy),Z=1.08883*f(fz);
@@ -397,18 +398,19 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         /* a patch of another paint on the helmet that the photos show in the helmet's own color (a colored model can carry
            a marking the figure does not have: a second visor on the back of the head) takes the helmet's paint. It must read
            like the helmet and plainly unlike the paint it wears elsewhere on the figure. */
-        if(main&&!window._spcNoHelmetPatch){const os=new Set(r.faces.map(x=>x[0])),em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
-          const own=new Map(),ownOf=k=>{if(!own.has(k))own.set(k,stat(f=>{for(const J of jobs)if(!os.has(J.o))for(let t=0;t<J.n;t++)if(S.label[J.o+t]===k)f(J.o+t);}));return own.get(k);};
+        /* (read from the photos themselves, also when a colored model supplies the paint) */
+        if(main&&!window._spcNoHelmetPatch&&S.photoTrue&&S.photoSeen){const statP=statOf(S.photoTrue,S.photoSeen),mainP=statP(f=>each(i=>{if(S.label[i]===cur)f(i);}));if(mainP){const os=new Set(r.faces.map(x=>x[0])),em=new Set();{const e=roles.get('eyes'),fc=roles.get('face');for(const rr of [e,fc])if(rr)for(const [o,mask] of rr.faces)for(let t=0;t<mask.length;t++)if(mask[t])em.add(o+t);}
+          const own=new Map(),ownOf=k=>{if(!own.has(k))own.set(k,statP(f=>{for(const J of jobs)if(!os.has(J.o))for(let t=0;t<J.n;t++)if(S.label[J.o+t]===k)f(J.o+t);}));return own.get(k);};
           for(const J of jobs){if(!os.has(J.o))continue;const pi=J.pi,p=S.parts[pi],n=J.n,o=J.o,nb=S.nb[pi];S.areaC=S.areaC||{};
             if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
             const ar=S.areaC[pi],seenU=new Uint8Array(n);let n2=0,nu=0;
             for(let t0=0;t0<n;t0++){const k=S.label[o+t0];if(seenU[t0]||k<0||k===cur||hid[o+t0]||em.has(o+t0))continue;const rg=S.regions[k];if(!rg||rg.hair||rg.eye||rg.skin||rg.role||rg.piping){seenU[t0]=1;continue;}
               const U=[t0];seenU[t0]=1;let ua=0;for(let h=0;h<U.length;h++){const t=U[h];ua+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||seenU[u]||S.label[o+u]!==k||ar[u]!==ar[t0]||hid[o+u]||em.has(o+u))continue;seenU[u]=1;U.push(u);}}
-              if(ua<4)continue;const q=stat(f=>{for(const t of U)f(o+t);});const ow=ownOf(k);(dbg.helmetUnits=dbg.helmetUnits||[]).push([k,+ua.toFixed(1),q&&+q.a.toFixed(1),q&&q.lab.map(Math.round),ow&&ow.lab.map(Math.round),ow&&+ow.a.toFixed(1),q&&ow&&gap(q,ow),main.lab.map(Math.round)]);if(!q||q.a<Math.max(2,0.3*ua))continue;if(!ow||ow.a<5)continue;
+              if(ua<4)continue;const q=statP(f=>{for(const t of U)f(o+t);});const ow=ownOf(k);(dbg.helmetUnits=dbg.helmetUnits||[]).push([k,+ua.toFixed(1),q&&+q.a.toFixed(1),q&&q.lab.map(Math.round),ow&&ow.lab.map(Math.round),ow&&+ow.a.toFixed(1),q&&ow&&gap(q,ow),mainP.lab.map(Math.round)]);if(!q||q.a<Math.max(2,0.3*ua))continue;if(!ow||ow.a<5)continue;
               /* like the helmet: far nearer the helmet's color than its own paint's (a helmet's shaded back reads a little off its lit front) */
-              const dl=(x,y)=>Math.hypot(x.lab[0]-y.lab[0],x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);if(!gap(q,ow)||dl(q,main)>0.4*dl(q,ow))continue;
+              const dl=(x,y)=>Math.hypot(x.lab[0]-y.lab[0],x.lab[1]-y.lab[1],x.lab[2]-y.lab[2]);if(!gap(q,ow)||dl(q,mainP)>0.4*dl(q,ow))continue;
               for(const t of U)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=cur;n2++;}nu++;}
-            if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}
+            if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}}
     dbg.allRoles=[...roles.values()];
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];
