@@ -247,7 +247,7 @@ async function run(){S.patterned=false;
     try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([glb],{type:"model/gltf-binary"}));
       a.download=(S.figure||S.target).name.replace(/\.\w+$/,"")+"_meshy.glb";a.click();}catch(e){}}
   /* 2. lay it over the figure */
-  if(!photoOnly){window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
+  const lineUp=async()=>{window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
   const allV=new Float32Array(sources.reduce((s,x)=>s+x.m.v.length,0));{let o=0;sources.forEach(x=>{allV.set(x.m.v,o);o+=x.m.v.length;});}
   al=await C.alignSource(allV,figPts,tick);
   /* a model that was squashed or stretched after the colored copy was made (a logo flattened to 2.5 mm, say) does not
@@ -260,7 +260,8 @@ async function run(){S.patterned=false;
   (window._spcDbg=window._spcDbg||{}).align={M:Array.from(al.M),err:al.err,diag:al.diag};
   if(al.err>0.03*al.diag)log(`Lined up, but the fit is loose (${al.err.toFixed(2)} mm average). Check the result.`);
   logS("Sampling colors…");await tick();
-  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;}
+  cloud=C.colorCloud(sources,al.M,Math.max(0.12,detail/2));window._spcCloud=cloud;S.alM=al.M;S.colSources=sources;};
+  if(!photoOnly)await lineUp();
   /* 3. pieces */
   let G=null;
   if(parted){G=C.grid(figPts.p,al.diag/80);
@@ -291,7 +292,9 @@ async function run(){S.patterned=false;
       if(!body.length||around){ /* refine round the best size */
         for(const m of around?[0.965,1.035]:[0.88,0.94,1.06,1.12]){const k=+(best.k*m).toFixed(3);const f=scaled(k),pts=mkPts(f),g=C.grid(pts.p,al.diag/80);const r=await C.registerPart(S.parts[tp],pts,g,tick,al.diag/80);const e=two(r,pts);if(e<best.err)best={k,err:e,f,pts,g};}}
       (window._spcDbg=window._spcDbg||{}).sizeTrials=ks;
-      fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;}}
+      fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;
+      /* the colors were lined up with the figure at its first size: at a new size they are lined up again */
+      if(!photoOnly&&isFinite(k0)&&Math.abs(best.k/k0-1)>0.01){await lineUp();G=C.grid(figPts.p,al.diag/80);}}}
   const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
   const errs=[];
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
