@@ -10035,6 +10035,22 @@ async function run(){S.patterned=false;
          const Pm=C.mul4(T(...cg),C.mul4(Mi,T(-cb[0],-cb[1],-cb[2]))),M0=C.mul4(Fm,C.mul4(regM[good],Pm));
          const r2=C.icp(P,G,figPts.p,M0,30,false,4,al.diag/10);if(isFinite(r2.err)&&(!best||r2.err<best.err))best=r2;}
        if(best&&okM(best.M)&&best.err<errs[bad]*1.5){regM[bad]=best.M;errs[bad]=best.err;((window._spcDbg=window._spcDbg||{}).relevel=window._spcDbg.relevel||[]).push(S.parts[bad].name+" (mirror)");}}}}
+  /* a round head (a helmet, a dome) fits the figure almost as well at any turn, and the fit stops at the first turn that is
+     nearly right. It is tried at every turn about the figure's upright, on a dense copy of the figure's head, and the best kept */
+  if(parted&&!window._spcNoHeadTurn){for(const pi of active){const p=S.parts[pi];if(!/head|helmet/i.test(p.name)||!regM[pi])continue;
+    logS(`Turning ${p.name} to face the right way…`);await tick();
+    const smp=C.samplePts(p.m,C.mul4(regM[pi],p.M),3000,C.RNG(7)).p,P=[];let c=[0,0,0],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<smp.length;i+=3){P.push([smp[i],smp[i+1],smp[i+2]]);for(let k=0;k<3;k++){c[k]+=smp[i+k];lo[k]=Math.min(lo[k],smp[i+k]);hi[k]=Math.max(hi[k],smp[i+k]);}}c=c.map(x=>x/P.length);
+    const tot=fig.reduce((s,q)=>s+q.m.f.length/3,0),rng=C.RNG(17),hp=[];
+    fig.forEach(q=>{const a=C.samplePts(q.m,q.M,Math.max(2000,Math.round(500000*(q.m.f.length/3)/tot)),rng).p;for(let i=0;i<a.length;i+=3)if(a[i]>lo[0]-4&&a[i]<hi[0]+4&&a[i+1]>lo[1]-4&&a[i+1]<hi[1]+4&&a[i+2]>lo[2]-4&&a[i+2]<hi[2]+4)hp.push(a[i],a[i+1],a[i+2]);});
+    if(hp.length<3000)continue;const HP=Float32Array.from(hp),Gh=C.grid(HP,1.0);
+    const T=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],I=T(0,0,0);let best=null,e0=Infinity;const tr=[];
+    for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1];
+      const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));const r=C.icp(P,Gh,HP,a?M0:I,30,false,4,4);if(!isFinite(r.err))continue;tr.push([a,+r.err.toFixed(3)]);
+      if(a===0)e0=r.err;if(!best||r.err<best.err)best={a,err:r.err,M:r.M};}
+    (window._spcDbg=window._spcDbg||{}).headTurn={e0,best:best&&[best.a,best.err],tr};
+    if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    else if(best&&best.a===0)regM[pi]=C.mul4(best.M,regM[pi]);}}
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
     if(!active.includes(pi)){raws.push(null);continue;}
     let Mx=null;
