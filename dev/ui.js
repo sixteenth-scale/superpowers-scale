@@ -366,8 +366,10 @@ async function run(){S.patterned=false;
         /* a thigh is near enough round that it can sit on the leg twisted: it is tried at every turn about the leg's upright */
         if(r&&isFinite(r.err)&&ok(r.M)){const sp=C.samplePts(pp.m,C.mul4(r.M,pp.M),3000,C.RNG(9)).p,P=[];let c=[0,0,0];for(let i=0;i<sp.length;i+=3){P.push([sp[i],sp[i+1],sp[i+2]]);c[0]+=sp[i];c[1]+=sp[i+1];c[2]+=sp[i+2];}c=c.map(x=>x/P.length);
           const T=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],I=T(0,0,0);let best=null;
-          for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1],M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));
-            const q=C.icp(P,Gr,smp,a?M0:I,30,false,4,2);if(!isFinite(q.err))continue;const M2=C.mul4(q.M,r.M);if(!ok(M2))continue;if(!best||q.err<best.err)best={a,err:q.err,M:M2};}
+          /* (and stood on its head: a thigh's two ends are near enough alike) */
+          const FL=[I,[1,0,0,0,0,-1,0,0,0,0,-1,0,0,0,0,1],[-1,0,0,0,0,1,0,0,0,0,-1,0,0,0,0,1]];
+          for(let fl=0;fl<FL.length;fl++)for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1],M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(C.mul4(Rz,FL[fl]),T(-c[0],-c[1],-c[2])));
+            const q=C.icp(P,Gr,smp,(a||fl)?M0:I,30,false,4,1);if(!isFinite(q.err))continue;const M2=C.mul4(q.M,r.M);if(!ok(M2))continue;if(!best||q.err<best.err)best={a,fl,err:q.err,M:M2};}
           if(best)r={M:best.M,err:best.err,turn:best.a};}
         if(r&&isFinite(r.err)&&ok(r.M)&&r.err<Math.min(1.0,errs[pi])){rep.push([S.parts[pi].name,+errs[pi].toFixed(2),+r.err.toFixed(2)]);regM[pi]=r.M;errs[pi]=r.err;log(`${S.parts[pi].name} is placed on its rigid leg (fit ${r.err.toFixed(2)} mm).`);}
         else rep.push([S.parts[pi].name,+errs[pi].toFixed(2),r&&isFinite(r.err)?+r.err.toFixed(2):null,'kept']);}catch(e){rep.push([S.parts[pi].name,String(e)]);}}
