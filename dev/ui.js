@@ -1643,12 +1643,6 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
        for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){const bb=grid.get(K(cx+i,cy+j,cz+k));if(!bb)continue;for(const u of bb){if(!inS[u])continue;const dx=g.c[u*3]-x,dy=g.c[u*3+1]-y,dz=g.c[u*3+2]-z;if(dx*dx+dy*dy+dz*dz<=6.25)nn.push(u);}}
        if(nn.length<8)continue;const v=pca(nn);if(Math.abs(v[0]*LA[0]+v[1]*LA[1]+v[2]*LA[2])<0.5)drop.push(t);}
      for(const t of drop){inS[t]=0;nS--;}}
-    /* a paint whose thin runs hang off a broad field of the same paint on this piece (trunks on a hip dome, with a blurred
-       edge) is a field, not a stripe: it is left as it is */
-    {const seenC=new Uint8Array(n);let bT=0,bB=0;for(let a0=0;a0<n;a0++){if(seenC[a0]||hid[o+a0]||S.label[o+a0]!==P)continue;const c=[a0];seenC[a0]=1;let tA=0,bA=0;
-        for(let h=0;h<c.length;h++){const t=c[h];if(inS[t])tA+=A[o+t];else if(!(bl2&&bl2[t]))bA+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seenC[u]&&!hid[o+u]&&S.label[o+u]===P){seenC[u]=1;c.push(u);}}}
-        if(tA>bT){bT=tA;bB=bA;}}
-      if(bB>40&&bB>bT&&!window._spcNoFieldGuard){rep.push(S.parts[pi].name+" field");continue;}}
     if(nS<30){rep.push(S.parts[pi].name+" few");continue;}
     const RID=S.rid&&S.rid[pi];const D=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
     const geo=(src,useR)=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);
@@ -1751,6 +1745,9 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     const bm=new Map();for(let t=0;t<n;t++){if(!inS[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||S.label[o+u]===P)continue;const l=S.label[o+u];if(l>=0)bm.set(l,(bm.get(l)||0)+1);}}
     let B=-1,bv=0;for(const [k,v] of bm)if(v>bv){bv=v;B=k;}if(B<0){rep.push('noB');continue;}
     /* clear the old stripe (and any bits of it within 4 mm of the line), then paint the even stripe */
+    /* what is about to be cleared is many times what one even line of this length would cover: this paint is a field on the
+       piece (trunks on a hip dome with a blurred edge), not a stripe, and it is left as it is */
+    {let sa=0;for(let t=0;t<n;t++)if(inS[t])sa+=A[o+t];if(sa>40&&sa>4*(L*W+5)&&!window._spcNoFieldGuard){rep.push(S.parts[pi].name.replace(/^.*?_\d+_/,"")+" field "+sa.toFixed(0)+"mm2 for a "+L.toFixed(1)+"mm line: left");continue;}}
     let cl=0,pa=0;const dCache=new Float32Array(n).fill(-1);const DL=t=>dCache[t]>=0?dCache[t]:(dCache[t]=dl(t));
     const inS0=inS.slice();
     for(let t=0;t<n;t++)if(inS[t]){ /* every thin run of the stripe paint goes; only the one even line comes back */S.label[o+t]=B;S.keep[o+t]=0;cl++;}
