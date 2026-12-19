@@ -10049,7 +10049,13 @@ async function run(){S.patterned=false;
       const pp=S.parts[pi],rp=S.parts[R],smp=C.samplePts(rp.m,C.mul4(regM[R],rp.M),20000,C.RNG(5)).p;let zlo=Infinity,zhi=-Infinity;for(let i=2;i<smp.length;i+=3){zlo=Math.min(zlo,smp[i]);zhi=Math.max(zhi,smp[i]);}
       const pv=C.xf(pp.M,pp.m.v),c0=[0,0,0];for(let i=0;i<pv.length;i+=3){c0[0]+=pv[i];c0[1]+=pv[i+1];c0[2]+=pv[i+2];}for(let k=0;k<3;k++)c0[k]/=pv.length/3;
       const top=/thigh/.test(nm),mid=(zlo+zhi)/2,ok=M=>{const z=M[2]*c0[0]+M[6]*c0[1]+M[10]*c0[2]+M[14];return top?z>mid:z<mid;};
-      try{const r=await C.registerPart(pp,{p:smp},C.grid(smp,0.5),tick,0.5,ok,null);
+      try{const Gr=C.grid(smp,0.5);let r=await C.registerPart(pp,{p:smp},Gr,tick,0.5,ok,null);
+        /* a thigh is near enough round that it can sit on the leg twisted: it is tried at every turn about the leg's upright */
+        if(r&&isFinite(r.err)&&ok(r.M)){const sp=C.samplePts(pp.m,C.mul4(r.M,pp.M),3000,C.RNG(9)).p,P=[];let c=[0,0,0];for(let i=0;i<sp.length;i+=3){P.push([sp[i],sp[i+1],sp[i+2]]);c[0]+=sp[i];c[1]+=sp[i+1];c[2]+=sp[i+2];}c=c.map(x=>x/P.length);
+          const T=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],I=T(0,0,0);let best=null;
+          for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1],M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));
+            const q=C.icp(P,Gr,smp,a?M0:I,30,false,4,2);if(!isFinite(q.err))continue;const M2=C.mul4(q.M,r.M);if(!ok(M2))continue;if(!best||q.err<best.err)best={a,err:q.err,M:M2};}
+          if(best)r={M:best.M,err:best.err,turn:best.a};}
         if(r&&isFinite(r.err)&&ok(r.M)&&r.err<Math.min(1.0,errs[pi])){rep.push([S.parts[pi].name,+errs[pi].toFixed(2),+r.err.toFixed(2)]);regM[pi]=r.M;errs[pi]=r.err;log(`${S.parts[pi].name} is placed on its rigid leg (fit ${r.err.toFixed(2)} mm).`);}
         else rep.push([S.parts[pi].name,+errs[pi].toFixed(2),r&&isFinite(r.err)?+r.err.toFixed(2):null,'kept']);}catch(e){rep.push([S.parts[pi].name,String(e)]);}}
     (window._spcDbg=window._spcDbg||{}).legOnRigid=rep;}
