@@ -9934,6 +9934,7 @@ async function run(){S.patterned=false;
     try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([glb],{type:"model/gltf-binary"}));
       a.download=(S.figure||S.target).name.replace(/\.\w+$/,"")+"_meshy.glb";a.click();}catch(e){}}
   /* 2. lay it over the figure */
+  S.photoOnlyRun=!!photoOnly;
   const lineUp=async()=>{window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
   const allV=new Float32Array(sources.reduce((s,x)=>s+x.m.v.length,0));{let o=0;sources.forEach(x=>{allV.set(x.m.v,o);o+=x.m.v.length;});}
   al=await C.alignSource(allV,figPts,tick);
