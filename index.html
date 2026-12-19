@@ -14107,6 +14107,26 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       return ch;};
     if(!window._spcNoBodyRoles&&!window._spcNoRoleSnap)for(const [name,kind] of [['caps and chest piece','cap'],['belt','belt']]){const r=roles.get(name);if(!r)continue;let ch=0;
       try{for(const [o,mask] of r.faces){const J=jobs.find(j=>j.o===o);if(J)ch+=snapMask(J,mask,kind);}}catch(e){console.warn('roleSnap',e);}rt.push([name,'edge to sculpted parts',ch]);}
+    /* a colored model and photos both: on the chest piece (the plates front and back) the photos are the better witness. A
+       generated model repeats the front's markings on the back and blurs them; the photos show each plate as it is. Each
+       face the photos see takes, of the paints the plate already wears, the one its photo color is nearest; a fleck closed
+       in by one paint (the glint inside a star) takes that paint. Photo-only runs are painted from the photos already. */
+    if(!window._spcNoPlatePhotos&&S.photoTrue&&S.photoSeen&&!S.photoOnlyRun){const r=roles.get('caps and chest piece');if(r){try{
+      const statP=statOf(S.photoTrue,S.photoSeen),pt=S.photoTrue,ps=S.photoSeen;
+      for(const [o,mask] of r.faces){const J=jobs.find(j=>j.o===o);if(!J||/(^|[^a-z])arm([^a-z]|$)/i.test(J.name))continue;const n=mask.length,nb=S.nb[J.pi];
+        const sh=new Map();let tot=0;for(let t=0;t<n;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;sh.set(l,(sh.get(l)||0)+A[o+t]);tot+=A[o+t];}
+        let K=[...sh].filter(([k,a])=>a>=0.02*tot).sort((x,y)=>y[1]-x[1]).map(([k])=>k);if(K.length<2)continue;
+        const Q=new Map();for(const k of K){const q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
+        /* only paints the photos tell apart plainly */
+        const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2)continue;
+        let n2=0;for(let t=0;t<n;t++){const i=o+t;if(!mask[t]||hid[i]||!ps[i]||(S.keepHard&&S.keepHard[i]))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);let b=-1,bd=Infinity;
+          for(const k of KK){const q=Q.get(k).lab,d=Math.hypot(l[0]-q[0],l[1]-q[1],l[2]-q[2]);if(d<bd){bd=d;b=k;}}if(b>=0&&S.label[i]!==b){S.label[i]=b;n2++;}}
+        /* flecks closed in by one paint */
+        let n3=0;{const seenF=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seenF[s0]||!mask[s0])continue;const L=S.label[o+s0],q=[s0];seenF[s0]=1;let a=0,open=false;const bord=new Map();
+            for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!mask[u])open=true;else if(!seenF[u]){seenF[u]=1;q.push(u);}}else if(M>=0)bord.set(M,(bord.get(M)||0)+1);}}
+            if(!open&&a<8&&bord.size===1){const M=[...bord.keys()][0];for(const t of q)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=M;n3++;}}}}
+        rt.push(['caps and chest piece','plates painted from the photos',J.name,KK.length,n2,n3]);if(n2+n3)rep.push(`chest piece on ${J.name.replace(/^.*?_\d+_/,"")}: painted from the photos, ${n2+n3} faces repainted`);}
+    }catch(e){console.warn('platePhotos',e);(dbg.platePhotosErr=String(e&&e.stack||e));}}}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
       /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
          are two answers, and read together the bigger one hid the smaller */
