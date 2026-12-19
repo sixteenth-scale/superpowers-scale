@@ -468,6 +468,11 @@ async function run(){S.patterned=false;
   const ids=[...new Set(lab)].filter(x=>x>=0);const remap=new Map(ids.map((x,i)=>[x,i]));remap.set(-1,-1);
   S.label=Int32Array.from(lab,x=>remap.get(x));
   S.regions=ids.map((x,i)=>({id:i,rgb:regs[x].rgb,fil:-1,area:0,dE:0,patch:false}));
+  /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
+     filament on its own, and one white went to a beige */
+  if(!window._spcNoTwinPaint){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
+    const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x)continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
+    if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];(window._spcDbg=window._spcDbg||{}).twinPaint=to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean);}}catch(e){console.warn('twinPaint',e);}}
   /* with photos, the paints come from the photos, not from Meshy's colors (which carry its shadows and
      guesses); each face starts on the photo paint nearest its Meshy color */
   if(S.images.length&&(window._spcPhotoPalette||photoOnly)){try{const pal=await photoPalette(S.images);
