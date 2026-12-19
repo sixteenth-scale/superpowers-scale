@@ -10163,6 +10163,7 @@ async function run(){S.patterned=false;
     if(pal.length>=2){S.regions=pal.map((rgb,i)=>({id:i,rgb,fil:-1,area:0,dE:0,patch:false}));const pl=pal.map(c=>C.lab(...c));
       for(let i=0;i<S.nFaces;i++){if(S.label[i]<0)continue;let b=0,bd=Infinity;for(let c=0;c<pl.length;c++){const d=(L[i*3]-pl[c][0])**2+(L[i*3+1]-pl[c][1])**2+(L[i*3+2]-pl[c][2])**2;if(d<bd){bd=d;b=c;}}S.label[i]=b;}}
     (window._spcDbg=window._spcDbg||{}).palette=pal.map(c=>C.rgb2hex(c));}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}}
+  if(!window._spcNoPrintMarks)try{notePrintMarks(active);}catch(e){console.warn(e);}
   /* where two pieces touch, nobody sees it; soles stand on the ground: both count as hidden */
   let fz0=Infinity,fz1=-Infinity;for(let i=2;i<figPts.p.length;i+=3){fz0=Math.min(fz0,figPts.p[i]);fz1=Math.max(fz1,figPts.p[i]);}
   const gnd=markContacts(active,regM,hid,fz0,fz1);
@@ -10482,6 +10483,7 @@ async function run(){S.patterned=false;
      if(mx>0)for(let t=0;t<n;t++)if(isP(t)&&!keep[t]&&!(F.bl&&F.bl[t])){S.label[o+t]=B;nz++;}}}(window._spcDbg=window._spcDbg||{}).lastStripe=nz+' '+Object.keys(S.lineF).map(pi=>{const F=S.lineF[pi],o=S.offs[pi],n=F.ok.length;const P=rm?rm[F.P]:F.P;let r=0,ok=0,bl=0;for(let t=0;t<n;t++){if(S.label[o+t]!==P)continue;r++;if(F.ok[t])ok++;else if(F.bl&&F.bl[t])bl++;}return S.parts[pi].name.slice(-12)+':P'+P+'r'+r+'ok'+ok+'bl'+bl;}).join(' ');sumAreas();}
   /* the sculpted areas, ready for clicking */
   /* the sculpt rules own the limbs and torso: they read the sculpted bands, hems and feathers and paint them, using the photos only for which paint goes where */
+  if(!window._spcNoPrintMarks)try{restorePrintMarks(hid);}catch(e){console.warn(e);}
   if(!window._spcNoRules){try{S.roles=null;const rr=await sculptRules(active,regM,hid,photo);for(const r of rr)log('  '+r);}catch(e){console.warn(e);log('Sculpt rules failed: '+String(e&&e.message||e));}}
   for(const pi of active){log(`Finding the sculpted areas on ${S.parts[pi].name}…`);await tick();try{sculptAreaAt(S.offs[pi]);}catch(e){console.warn(e);}}
   /* an inserted or covered face (peg, socket, cut face) is printed in the color beside it on its own piece: one paint per
@@ -12773,6 +12775,19 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
       const L=S.label[oR+j];if(boot.has(L)&&L!==cur){S.label[oC+t]=L;ch++;}}
     rep.push(S.parts[Cf].name.replace(/^.*?_\d+_/,"")+"<"+S.parts[R].name.replace(/^.*?_\d+_/,"")+" hit"+hit+" ch"+ch);}
   (window._spcDbg=window._spcDbg||{}).bootRigid=rep;}
+/* a printed pattern (white boomerangs scattered over a blue tunic): many small marks of one paint, each closed in by one
+   field paint, on one piece. The passes that set color edges on the sculpt and tidy a limb all take a small mark for a
+   speck and paint it out. The marks are noted while the colors are fresh and put back once those passes are done. */
+function notePrintMarks(active){S.printMarks=null;const out=[],rep=[];
+  for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];if(!nb)continue;const seen=new Uint8Array(n),isl=new Map();
+    for(let s0=0;s0<n;s0++){if(seen[s0])continue;const L=S.label[o+s0];if(L<0){seen[s0]=1;continue;}const q=[s0];seen[s0]=1;let a=0;const bord=new Map();let bl=0;
+      for(let h=0;h<q.length&&q.length<60000;h++){const t=q[h];a+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!seen[u]){seen[u]=1;q.push(u);}}else if(M>=0){bord.set(M,(bord.get(M)||0)+1);bl++;}}}
+      if(a<1||a>60||!bl)continue;let B=-1,bv=0;for(const [k,v] of bord)if(v>bv){bv=v;B=k;}if(bv<0.8*bl)continue;const key=L+'|'+B;let g=isl.get(key);if(!g){g={L,B,list:[],a:0};isl.set(key,g);}g.list.push(q);g.a+=a;}
+    for(const g of isl.values()){if(g.list.length<5)continue;const fs=[];for(const q of g.list)for(const t of q)fs.push(o+t);out.push({pi,W:S.regions[g.L].rgb.slice(),B:S.regions[g.B].rgb.slice(),faces:Int32Array.from(fs)});rep.push([p.name,g.list.length,+g.a.toFixed(0)]);}}
+  if(out.length)S.printMarks=out;(window._spcDbg=window._spcDbg||{}).printMarks=rep;}
+function restorePrintMarks(hid){if(!S.printMarks)return;const LB=S.regions.map(r=>C.lab(...r.rgb)),near=rgb=>{const l=C.lab(...rgb);let b=-1,bd=Infinity;LB.forEach((q,i)=>{const d=C.dE(l,q);if(d<bd){bd=d;b=i;}});return bd<12?b:-1;};let n=0;
+  for(const m of S.printMarks){const W=near(m.W),B=near(m.B);if(W<0||B<0||W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;if(S.keep)S.keep[i]=1;n++;}}
+  (window._spcDbg=window._spcDbg||{}).printMarksBack=n;if(n)sumAreas();}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
 function twinPaints(byFaces){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
