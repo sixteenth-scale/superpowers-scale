@@ -10445,6 +10445,7 @@ async function run(){S.patterned=false;
     S.regions.forEach((r,i)=>{if(acc[i][3])r.rgb=[acc[i][0]/acc[i][3],acc[i][1]/acc[i][3],acc[i][2]/acc[i][3]];});}
   /* now that each paint's color is measured, look-alikes are one paint (a helmet's white and the body's white) */
   if(!window._spcNoTwinPaint){twinPaints();sumAreas();}
+  if(!window._spcNoMixPaint){mixPaints();sumAreas();}
   /* leftovers go after the paint colors are measured, so the flesh tone is read from the face, not the shadowed neck */
   await stepT('if window _spcNoStrays dropStrays active');
   if(!window._spcNoStrays){dropStrays(active,hid,photo);sumAreas();}
@@ -12780,6 +12781,16 @@ function twinPaints(byFaces){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.n
       acc.forEach((q,i)=>{if(q[3]>0&&!S.regions[i].piping&&!S.regions[i].role)LB[i]=C.lab(q[0]/q[3],q[1]/q[3],q[2]/q[3]);});}
     const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x||!(ar[x]>0))continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&!S.regions[y].piping&&!S.regions[y].manual&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
     if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];const dbg=(window._spcDbg=window._spcDbg||{});dbg.twinPaint=(dbg.twinPaint||[]).concat(to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean));}}catch(e){console.warn('twinPaint',e);}}
+/* a sliver of a paint (under 1% of the figure) whose color is a mix of two main paints is the blur where those two meet on
+   a colored model, not a paint of its own (a pink-brown between red and white went to a brown filament on an ear disc):
+   it joins whichever of the two it is nearer */
+function mixPaints(){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const tot=ar.reduce((a,b)=>a+b,0),LB=S.regions.map(r=>C.lab(...r.rgb));
+    const big=S.regions.map((r,i)=>i).filter(i=>ar[i]>=0.1*tot),to=new Map();
+    for(let x=0;x<S.regions.length;x++){const r=S.regions[x];if(!(ar[x]>0)||ar[x]>=0.01*tot||r.piping||r.manual||r.skin||r.eye||r.hair||r.role||x===S.skinReg)continue;let best=-1,bd=Infinity;
+      for(let a=0;a<big.length;a++)for(let b=a+1;b<big.length;b++){const y=big[a],z=big[b],d=[0,1,2].map(k=>LB[z][k]-LB[y][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<900)continue;
+        const t=[0,1,2].reduce((q,k)=>q+(LB[x][k]-LB[y][k])*d[k],0)/dd;if(t<0.1||t>0.9)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[x][k]-LB[y][k]-t*d[k]));if(res<=10&&res<bd){bd=res;best=t<0.5?y:z;}}
+      if(best>=0)to.set(x,best);}
+    if(to.size){for(let i=0;i<S.nFaces;i++){const t=to.get(S.label[i]);if(t!=null)S.label[i]=t;}const dbg=(window._spcDbg=window._spcDbg||{});dbg.mixPaint=[...to].map(([x,y])=>[C.rgb2hex(S.regions[x].rgb),C.rgb2hex(S.regions[y].rgb),Math.round(ar[x])]);}}catch(e){console.warn('mixPaints',e);}}
 /* a jointed thigh is the top of the rigid leg cut at the knee: the same sculpt, and the rigid leg sits on the figure better
    (one long piece). The thigh is laid on its rigid leg and takes the rigid leg's paint wherever the two surfaces are the
    same surface, so both versions of the leg carry the same trunks edge on the same ridge. The knee, where the thigh is cut
