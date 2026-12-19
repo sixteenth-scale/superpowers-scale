@@ -10577,7 +10577,7 @@ function photoOverride(active){
       while(st.length){const t=st.pop();for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&comp[u]<0&&S.label[o+u]===L){comp[u]=nc;st.push(u);}}}nc++;}
     const ca=new Float64Array(nc),cov=new Float64Array(nc),votes=Array.from({length:nc},()=>new Map()),lbl=new Int32Array(nc).fill(-1);
     for(let t=0;t<n;t++){const c=comp[t];if(c<0)continue;ca[c]+=A[o+t];lbl[c]=S.label[o+t];const i=(o+t)*3;if(pr[i]<0)continue;
-      const l=C.lab(pr[i],pr[i+1],pr[i+2]);let b=-1,bd=25;for(let x=0;x<RL.length;x++){if(!RL[x]||(S.regions[x].area||0)<0.03*tot)continue;const d=wdE(l,RL[x]);if(d<bd){bd=d;b=x;}} /* main paints only: a shade or a speck never wins a vote */
+      const l=C.lab(pr[i],pr[i+1],pr[i+2]);let b=-1,bd=25;for(let x=0;x<RL.length;x++){if(!RL[x]||((S.regions[x].area||0)<0.03*tot&&x!==S.label[o+t]))continue;const d=wdE(l,RL[x]);if(d<bd){bd=d;b=x;}} /* main paints only: a shade or a speck never wins a vote. The patch's own paint always stands: hair is a small paint, and with it left out every hair face voted for the skin */
       if(b<0)continue;cov[c]+=A[o+t];votes[c].set(b,(votes[c].get(b)||0)+A[o+t]);}
     for(let c=0;c<nc;c++){if(ca[c]<100||cov[c]<0.4*ca[c])continue;let w=-1,wa=0;for(const [k,v] of votes[c])if(v>wa){wa=v;w=k;}
       if(w<0||w===lbl[c]||wa<0.8*cov[c])continue;
