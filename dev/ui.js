@@ -468,11 +468,7 @@ async function run(){S.patterned=false;
   const ids=[...new Set(lab)].filter(x=>x>=0);const remap=new Map(ids.map((x,i)=>[x,i]));remap.set(-1,-1);
   S.label=Int32Array.from(lab,x=>remap.get(x));
   S.regions=ids.map((x,i)=>({id:i,rgb:regs[x].rgb,fil:-1,area:0,dE:0,patch:false}));
-  /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
-     filament on its own, and one white went to a beige */
-  if(!window._spcNoTwinPaint){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
-    const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x)continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
-    if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];(window._spcDbg=window._spcDbg||{}).twinPaint=to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean);}}catch(e){console.warn('twinPaint',e);}}
+  if(!window._spcNoTwinPaint)twinPaints();
   /* with photos, the paints come from the photos, not from Meshy's colors (which carry its shadows and
      guesses); each face starts on the photo paint nearest its Meshy color */
   if(S.images.length&&(window._spcPhotoPalette||photoOnly)){try{const pal=await photoPalette(S.images);
@@ -742,6 +738,7 @@ async function run(){S.patterned=false;
   try{const seenP=new Set();for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
       const ks=[...ar].filter(([l,a])=>a>=2).map(([l])=>l);for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){const a=S.regions[ks[i]],b=S.regions[ks[j]];if(!a||!b)continue;const d=C.dE(C.lab(...a.rgb),C.lab(...b.rgb));
         if(d<12){const k=Math.min(ks[i],ks[j])+"|"+Math.max(ks[i],ks[j]);if(!seenP.has(k)){seenP.add(k);log(`Two paints are nearly the same color (${C.rgb2hex(a.rgb)} and ${C.rgb2hex(b.rgb)}, on ${S.parts[pi].name.replace(/^.*?_\d+_/,"")}). If they are meant to be one, give them the same filament.`);}}}}}catch(e){console.warn('dupes',e);}
+  if(!window._spcNoTwinPaint)twinPaints();
   if(!S.patterned&&!window._spcNoThighRigid)try{thighFromRigid(active,regM,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).thighRigidErr=String(e&&e.stack||e);}
   await stepT('if window _spcSnap window _spcSnap final');
   if(window._spcSnap)window._spcSnap('final',S.label,x=>S.regions[x].rgb,hid);
@@ -3085,6 +3082,11 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
       const L=S.label[oR+j];if(boot.has(L)&&L!==cur){S.label[oC+t]=L;ch++;}}
     rep.push(S.parts[Cf].name.replace(/^.*?_\d+_/,"")+"<"+S.parts[R].name.replace(/^.*?_\d+_/,"")+" hit"+hit+" ch"+ch);}
   (window._spcDbg=window._spcDbg||{}).bootRigid=rep;}
+/* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
+   filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
+function twinPaints(){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
+    const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x||!(ar[x]>0))continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&!S.regions[y].piping&&!S.regions[y].manual&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
+    if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];const dbg=(window._spcDbg=window._spcDbg||{});dbg.twinPaint=(dbg.twinPaint||[]).concat(to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean));}}catch(e){console.warn('twinPaint',e);}}
 /* a jointed thigh is the top of the rigid leg cut at the knee: the same sculpt, and the rigid leg sits on the figure better
    (one long piece). The thigh is laid on its rigid leg and takes the rigid leg's paint wherever the two surfaces are the
    same surface, so both versions of the leg carry the same trunks edge on the same ridge. The knee, where the thigh is cut
