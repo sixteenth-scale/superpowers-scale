@@ -247,6 +247,7 @@ async function run(){S.patterned=false;
     try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([glb],{type:"model/gltf-binary"}));
       a.download=(S.figure||S.target).name.replace(/\.\w+$/,"")+"_meshy.glb";a.click();}catch(e){}}
   /* 2. lay it over the figure */
+  S.photoOnlyRun=!!photoOnly;
   const lineUp=async()=>{window._spcProg=0;logS("Lining the colors up with your figure…");await tick();
   const allV=new Float32Array(sources.reduce((s,x)=>s+x.m.v.length,0));{let o=0;sources.forEach(x=>{allV.set(x.m.v,o);o+=x.m.v.length;});}
   al=await C.alignSource(allV,figPts,tick);
@@ -351,6 +352,29 @@ async function run(){S.patterned=false;
          const Pm=C.mul4(T(...cg),C.mul4(Mi,T(-cb[0],-cb[1],-cb[2]))),M0=C.mul4(Fm,C.mul4(regM[good],Pm));
          const r2=C.icp(P,G,figPts.p,M0,30,false,4,al.diag/10);if(isFinite(r2.err)&&(!best||r2.err<best.err))best=r2;}
        if(best&&okM(best.M)&&best.err<errs[bad]*1.5){regM[bad]=best.M;errs[bad]=best.err;((window._spcDbg=window._spcDbg||{}).relevel=window._spcDbg.relevel||[]).push(S.parts[bad].name+" (mirror)");}}}}
+  /* a jointed thigh or calf is a short, near-round piece that can settle almost anywhere on a figure (a thigh lay on a
+     forearm, a calf lay across both feet). Its rigid leg is one long piece that sits surely, and the thigh is that leg's
+     top, the calf its bottom: where the rigid leg of that side fits well and the jointed piece fits worse, the jointed
+     piece is placed on the rigid leg instead of on the figure */
+  if(parted&&!window._spcNoLegOnRigid){const nmL=pi=>S.parts[pi].name.toLowerCase(),rep=[];
+    for(const pi of active){const nm=nmL(pi);if(!/thigh|calf|shin/.test(nm)||!regM[pi])continue;const side=/left/.test(nm)?"left":/right/.test(nm)?"right":"";if(!side)continue;
+      const R=active.find(q=>/leg/.test(nmL(q))&&!/thigh|calf|shin/.test(nmL(q))&&nmL(q).includes(side));if(R==null||!regM[R]||!(errs[R]<0.8)||!(errs[pi]>1.5*errs[R]))continue;
+      logS(`Placing ${S.parts[pi].name} on its rigid leg…`);await tick();
+      const pp=S.parts[pi],rp=S.parts[R],smp=C.samplePts(rp.m,C.mul4(regM[R],rp.M),20000,C.RNG(5)).p;let zlo=Infinity,zhi=-Infinity;for(let i=2;i<smp.length;i+=3){zlo=Math.min(zlo,smp[i]);zhi=Math.max(zhi,smp[i]);}
+      const pv=C.xf(pp.M,pp.m.v),c0=[0,0,0];for(let i=0;i<pv.length;i+=3){c0[0]+=pv[i];c0[1]+=pv[i+1];c0[2]+=pv[i+2];}for(let k=0;k<3;k++)c0[k]/=pv.length/3;
+      const top=/thigh/.test(nm),mid=(zlo+zhi)/2,ok=M=>{const z=M[2]*c0[0]+M[6]*c0[1]+M[10]*c0[2]+M[14];return top?z>mid:z<mid;};
+      try{const Gr=C.grid(smp,0.5);let r=await C.registerPart(pp,{p:smp},Gr,tick,0.5,ok,null);
+        /* a thigh is near enough round that it can sit on the leg twisted: it is tried at every turn about the leg's upright */
+        if(r&&isFinite(r.err)&&ok(r.M)){const sp=C.samplePts(pp.m,C.mul4(r.M,pp.M),3000,C.RNG(9)).p,P=[];let c=[0,0,0];for(let i=0;i<sp.length;i+=3){P.push([sp[i],sp[i+1],sp[i+2]]);c[0]+=sp[i];c[1]+=sp[i+1];c[2]+=sp[i+2];}c=c.map(x=>x/P.length);
+          const T=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],I=T(0,0,0);let best=null;
+          /* (and stood on its head: a thigh's two ends are near enough alike) */
+          const FL=[I,[1,0,0,0,0,-1,0,0,0,0,-1,0,0,0,0,1],[-1,0,0,0,0,1,0,0,0,0,-1,0,0,0,0,1]];
+          for(let fl=0;fl<FL.length;fl++)for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1],M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(C.mul4(Rz,FL[fl]),T(-c[0],-c[1],-c[2])));
+            const q=C.icp(P,Gr,smp,(a||fl)?M0:I,30,false,4,1);if(!isFinite(q.err))continue;const M2=C.mul4(q.M,r.M);if(!ok(M2))continue;if(!best||q.err<best.err)best={a,fl,err:q.err,M:M2};}
+          if(best)r={M:best.M,err:best.err,turn:best.a};}
+        if(r&&isFinite(r.err)&&ok(r.M)&&r.err<Math.min(1.0,errs[pi])){rep.push([S.parts[pi].name,+errs[pi].toFixed(2),+r.err.toFixed(2)]);regM[pi]=r.M;errs[pi]=r.err;log(`${S.parts[pi].name} is placed on its rigid leg (fit ${r.err.toFixed(2)} mm).`);}
+        else rep.push([S.parts[pi].name,+errs[pi].toFixed(2),r&&isFinite(r.err)?+r.err.toFixed(2):null,'kept']);}catch(e){rep.push([S.parts[pi].name,String(e)]);}}
+    (window._spcDbg=window._spcDbg||{}).legOnRigid=rep;}
   /* a round head (a helmet, a dome) fits the figure almost as well at any turn, and the fit stops at the first turn that is
      nearly right. It is tried at every turn about the figure's upright, on a dense copy of the figure's head, and the best kept */
   if(parted&&!window._spcNoHeadTurn){for(const pi of active){const p=S.parts[pi];if(!/head|helmet/i.test(p.name)||!regM[pi])continue;
@@ -445,6 +469,7 @@ async function run(){S.patterned=false;
   const ids=[...new Set(lab)].filter(x=>x>=0);const remap=new Map(ids.map((x,i)=>[x,i]));remap.set(-1,-1);
   S.label=Int32Array.from(lab,x=>remap.get(x));
   S.regions=ids.map((x,i)=>({id:i,rgb:regs[x].rgb,fil:-1,area:0,dE:0,patch:false}));
+  if(!window._spcNoTwinPaint)twinPaints();
   /* with photos, the paints come from the photos, not from Meshy's colors (which carry its shadows and
      guesses); each face starts on the photo paint nearest its Meshy color */
   if(S.images.length&&(window._spcPhotoPalette||photoOnly)){try{const pal=await photoPalette(S.images);
@@ -714,6 +739,8 @@ async function run(){S.patterned=false;
   try{const seenP=new Set();for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
       const ks=[...ar].filter(([l,a])=>a>=2).map(([l])=>l);for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){const a=S.regions[ks[i]],b=S.regions[ks[j]];if(!a||!b)continue;const d=C.dE(C.lab(...a.rgb),C.lab(...b.rgb));
         if(d<12){const k=Math.min(ks[i],ks[j])+"|"+Math.max(ks[i],ks[j]);if(!seenP.has(k)){seenP.add(k);log(`Two paints are nearly the same color (${C.rgb2hex(a.rgb)} and ${C.rgb2hex(b.rgb)}, on ${S.parts[pi].name.replace(/^.*?_\d+_/,"")}). If they are meant to be one, give them the same filament.`);}}}}}catch(e){console.warn('dupes',e);}
+  if(!window._spcNoTwinPaint)twinPaints(true);
+  if(!S.patterned&&!window._spcNoThighRigid)try{thighFromRigid(active,regM,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).thighRigidErr=String(e&&e.stack||e);}
   await stepT('if window _spcSnap window _spcSnap final');
   if(window._spcSnap)window._spcSnap('final',S.label,x=>S.regions[x].rgb,hid);
   await stepT('sumAreas');
@@ -729,6 +756,9 @@ async function run(){S.patterned=false;
     for(let i=0;i<S.nFaces;i++){const Lb=S.label[i];if(Lb<0||hid[i])continue;
       if(Math.hypot(L[i*3]-rl[Lb][0],L[i*3+1]-rl[Lb][1],L[i*3+2]-rl[Lb][2])>20)continue;const s=acc[Lb],a=S.area[i];s[0]+=S.raw[i*3]*a;s[1]+=S.raw[i*3+1]*a;s[2]+=S.raw[i*3+2]*a;s[3]+=a;}
     S.regions.forEach((r,i)=>{if(acc[i][3])r.rgb=[acc[i][0]/acc[i][3],acc[i][1]/acc[i][3],acc[i][2]/acc[i][3]];});}
+  /* now that each paint's color is measured, look-alikes are one paint (a helmet's white and the body's white) */
+  if(!window._spcNoTwinPaint){twinPaints();sumAreas();}
+  if(!window._spcNoMixPaint){mixPaints();sumAreas();}
   /* leftovers go after the paint colors are measured, so the flesh tone is read from the face, not the shadowed neck */
   await stepT('if window _spcNoStrays dropStrays active');
   if(!window._spcNoStrays){dropStrays(active,hid,photo);sumAreas();}
@@ -1744,6 +1774,11 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     const bm=new Map();for(let t=0;t<n;t++){if(!inS[t])continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||S.label[o+u]===P)continue;const l=S.label[o+u];if(l>=0)bm.set(l,(bm.get(l)||0)+1);}}
     let B=-1,bv=0;for(const [k,v] of bm)if(v>bv){bv=v;B=k;}if(B<0){rep.push('noB');continue;}
     /* clear the old stripe (and any bits of it within 4 mm of the line), then paint the even stripe */
+    /* what is about to be cleared is many times what one even line of this length would cover: this paint is a field on the
+       piece (trunks on a hip dome with a blurred edge), not a stripe, and it is left as it is */
+    {const sc=new Uint8Array(n),q=[];for(const t of path)if(S.label[o+t]===P&&!sc[t]){sc[t]=1;q.push(t);}for(let t=0;t<n;t++)if(inS[t]&&!sc[t]&&dl(t)<=2){sc[t]=1;q.push(t);}let sa=0;
+      for(let h=0;h<q.length;h++){const t=q[h];if(!(bl2&&bl2[t]))sa+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!sc[u]&&!hid[o+u]&&S.label[o+u]===P){sc[u]=1;q.push(u);}}}
+      if(sa>40&&sa>4*(L*W+5)&&!window._spcNoFieldGuard){rep.push(S.parts[pi].name.replace(/^.*?_\d+_/,"")+" field "+sa.toFixed(0)+"mm2 for a "+L.toFixed(1)+"mm line: left");continue;}}
     let cl=0,pa=0;const dCache=new Float32Array(n).fill(-1);const DL=t=>dCache[t]>=0?dCache[t]:(dCache[t]=dl(t));
     const inS0=inS.slice();
     for(let t=0;t<n;t++)if(inS[t]){ /* every thin run of the stripe paint goes; only the one even line comes back */S.label[o+t]=B;S.keep[o+t]=0;cl++;}
@@ -2214,7 +2249,7 @@ function headFix(active,regM,hid,L){const rep=[];
     let r=0,gg=0,b=0,w=0,nh=0;for(let t=0;t<n;t++){if(!hair[t])continue;nh++;if(hid[o+t])continue;const a=A[o+t];r+=S.raw[(o+t)*3]*a;gg+=S.raw[(o+t)*3+1]*a;b+=S.raw[(o+t)*3+2]*a;w+=a;}
     /* on a figure colored from a textured model the head wears what the model says (a gold helmet, a mask in two
        paints), so those paints stay as solved; only a photo-painted head is given one hair paint on the hair filament */
-    if(w>0&&S.colored){rep.push("head keeps model paints (no hair region) "+C.rgb2hex([r/w,gg/w,b/w]));}
+    if(w>0&&(S.colored||S.photoOnlyRun===false)){rep.push("head keeps model paints (no hair region) "+C.rgb2hex([r/w,gg/w,b/w]));}
     else if(w>0){const HR=S.regions.length;S.regions.push({id:HR,rgb:[r/w,gg/w,b/w],fil:-1,area:0,dE:0,patch:false,hair:true});
       for(let t=0;t<n;t++)if(hair[t])S.label[o+t]=HR;rep.push("hair "+C.rgb2hex([r/w,gg/w,b/w])+" "+(100*w/vis).toFixed(0)+"%");}
     /* eyes */
@@ -3051,6 +3086,44 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
       const L=S.label[oR+j];if(boot.has(L)&&L!==cur){S.label[oC+t]=L;ch++;}}
     rep.push(S.parts[Cf].name.replace(/^.*?_\d+_/,"")+"<"+S.parts[R].name.replace(/^.*?_\d+_/,"")+" hit"+hit+" ch"+ch);}
   (window._spcDbg=window._spcDbg||{}).bootRigid=rep;}
+/* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
+   filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
+function twinPaints(byFaces){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
+    /* at the end a paint is judged by the color its own faces really have (a paint made for a head starts from a guess) */
+    if(byFaces&&S.raw){const acc=S.regions.map(()=>[0,0,0,0]);for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l<0)continue;const a=S.area[i],q=acc[l];q[0]+=S.raw[i*3]*a;q[1]+=S.raw[i*3+1]*a;q[2]+=S.raw[i*3+2]*a;q[3]+=a;}
+      acc.forEach((q,i)=>{if(q[3]>0&&!S.regions[i].piping&&!S.regions[i].role)LB[i]=C.lab(q[0]/q[3],q[1]/q[3],q[2]/q[3]);});}
+    const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x||!(ar[x]>0))continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&!S.regions[y].piping&&!S.regions[y].manual&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
+    if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];const dbg=(window._spcDbg=window._spcDbg||{});dbg.twinPaint=(dbg.twinPaint||[]).concat(to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean));}}catch(e){console.warn('twinPaint',e);}}
+/* a sliver of a paint (under 1% of the figure) whose color is a mix of two main paints is the blur where those two meet on
+   a colored model, not a paint of its own (a pink-brown between red and white went to a brown filament on an ear disc):
+   it joins whichever of the two it is nearer */
+function mixPaints(){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const tot=ar.reduce((a,b)=>a+b,0),LB=S.regions.map(r=>C.lab(...r.rgb));
+    const big=S.regions.map((r,i)=>i).filter(i=>ar[i]>=0.1*tot),to=new Map();
+    for(let x=0;x<S.regions.length;x++){const r=S.regions[x];if(!(ar[x]>0)||ar[x]>=0.01*tot||r.piping||r.manual||r.skin||r.eye||r.hair||r.role||x===S.skinReg)continue;let best=-1,bd=Infinity;
+      for(let a=0;a<big.length;a++)for(let b=a+1;b<big.length;b++){const y=big[a],z=big[b],d=[0,1,2].map(k=>LB[z][k]-LB[y][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<900)continue;
+        const t=[0,1,2].reduce((q,k)=>q+(LB[x][k]-LB[y][k])*d[k],0)/dd;if(t<0.1||t>0.9)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[x][k]-LB[y][k]-t*d[k]));if(res<=10&&res<bd){bd=res;best=t<0.5?y:z;}}
+      if(best>=0)to.set(x,best);}
+    if(to.size){for(let i=0;i<S.nFaces;i++){const t=to.get(S.label[i]);if(t!=null)S.label[i]=t;}const dbg=(window._spcDbg=window._spcDbg||{});dbg.mixPaint=[...to].map(([x,y])=>[C.rgb2hex(S.regions[x].rgb),C.rgb2hex(S.regions[y].rgb),Math.round(ar[x])]);}}catch(e){console.warn('mixPaints',e);}}
+/* a jointed thigh is the top of the rigid leg cut at the knee: the same sculpt, and the rigid leg sits on the figure better
+   (one long piece). The thigh is laid on its rigid leg and takes the rigid leg's paint wherever the two surfaces are the
+   same surface, so both versions of the leg carry the same trunks edge on the same ridge. The knee, where the thigh is cut
+   and the rigid leg is not, has no match and keeps its own paint. */
+function thighFromRigid(active,regM,hid){const rep=[];const nm=pi=>S.parts[pi].name.toLowerCase();
+  for(const Th of active){if(!/thigh/.test(nm(Th)))continue;const side=/left/.test(nm(Th))?"left":/right/.test(nm(Th))?"right":"";
+    const R=active.find(q=>/leg/.test(nm(q))&&!/thigh|calf|shin/.test(nm(q))&&nm(q).includes(side));if(R==null||!regM||!regM[Th]||!regM[R])continue;
+    const gT=pieceGeo(Th,regM),gR=pieceGeo(R,regM),G=C.grid(gR.c,0.5),oT=S.offs[Th],oR=S.offs[R];
+    const P=[],step=Math.max(1,Math.floor(gT.n/4000));for(let t=0;t<gT.n;t+=step)P.push([gT.c[t*3],gT.c[t*3+1],gT.c[t*3+2]]);
+    const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],r=C.icp(P,G,gR.c,I,40,false,4,3);if(!r||!isFinite(r.err)){rep.push(nm(Th)+" no fit");continue;}
+    const M=r.M,lab=new Int32Array(gT.n).fill(-2);let hit=0,ch=0;
+    for(let t=0;t<gT.n;t++){const x=gT.c[t*3],y=gT.c[t*3+1],z=gT.c[t*3+2],X=M[0]*x+M[4]*y+M[8]*z+M[12],Y=M[1]*x+M[5]*y+M[9]*z+M[13],Z=M[2]*x+M[6]*y+M[10]*z+M[14];
+      const [j,d]=G.near(X,Y,Z,3);if(j<0||d>0.35)continue;
+      const nx=M[0]*gT.fn[t*3]+M[4]*gT.fn[t*3+1]+M[8]*gT.fn[t*3+2],ny=M[1]*gT.fn[t*3]+M[5]*gT.fn[t*3+1]+M[9]*gT.fn[t*3+2],nz=M[2]*gT.fn[t*3]+M[6]*gT.fn[t*3+1]+M[10]*gT.fn[t*3+2];
+      if(nx*gR.fn[j*3]+ny*gR.fn[j*3+1]+nz*gR.fn[j*3+2]<0.7)continue;hit++;const L=S.label[oR+j];if(L>=0)lab[t]=L;}
+    /* only when the thigh really is the rigid leg's top: most of it lies on it */
+    if(hit<0.5*gT.n){rep.push(nm(Th)+" lies on "+Math.round(100*hit/gT.n)+"%: left");continue;}
+    for(let t=0;t<gT.n;t++)if(lab[t]>=0&&lab[t]!==S.label[oT+t]&&!(S.keepHard&&S.keepHard[oT+t])){S.label[oT+t]=lab[t];ch++;}
+    rep.push(nm(Th).replace(/^.*?_\d+_/,"")+" fit "+r.err.toFixed(2)+" on "+Math.round(100*hit/gT.n)+"% ch"+ch);}
+  (window._spcDbg=window._spcDbg||{}).thighRigid=rep;}
 /* last pass on the legs: specks go. A patch of any paint under 1.2 mm² with one paint round it takes that paint
    (gold flecks beside a stripe, black flecks in red); a black patch closed in by trim on a boot toe up to 8 mm²
    becomes trim. Then the hip-cap edge on the rigid legs is rounded off */
