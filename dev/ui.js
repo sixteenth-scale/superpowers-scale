@@ -3098,7 +3098,7 @@ function twinPaints(byFaces){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.n
    a colored model, not a paint of its own (a pink-brown between red and white went to a brown filament on an ear disc):
    it joins whichever of the two it is nearer */
 function mixPaints(){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const tot=ar.reduce((a,b)=>a+b,0),LB=S.regions.map(r=>C.lab(...r.rgb));
-    const big=S.regions.map((r,i)=>i).filter(i=>ar[i]>=0.1*tot),to=new Map();
+    const big=S.regions.map((r,i)=>i).filter(i=>ar[i]>=0.05*tot),to=new Map();
     for(let x=0;x<S.regions.length;x++){const r=S.regions[x];if(!(ar[x]>0)||ar[x]>=0.01*tot||r.piping||r.manual||r.skin||r.eye||r.hair||r.role||x===S.skinReg)continue;let best=-1,bd=Infinity;
       for(let a=0;a<big.length;a++)for(let b=a+1;b<big.length;b++){const y=big[a],z=big[b],d=[0,1,2].map(k=>LB[z][k]-LB[y][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<900)continue;
         const t=[0,1,2].reduce((q,k)=>q+(LB[x][k]-LB[y][k])*d[k],0)/dd;if(t<0.1||t>0.9)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[x][k]-LB[y][k]-t*d[k]));if(res<=10&&res<bd){bd=res;best=t<0.5?y:z;}}
