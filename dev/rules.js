@@ -335,7 +335,8 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         const Q=new Map();for(const k of K){const q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
         const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2)continue;
         let n2=0;for(let t=0;t<n;t++){const i=o+t;if(!dm[t])continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);let b=-1,bd=Infinity;
-          for(const k of KK){const q=Q.get(k).lab,d=Math.hypot(l[0]-q[0],l[1]-q[1],l[2]-q[2]);if(d<bd){bd=d;b=k;}}if(b>=0&&S.label[i]!==b){S.label[i]=b;if(S.keep)S.keep[i]=0;n2++;}}
+          /* (lightness at half weight: a shadow under a ledge is dark, not red) */
+          for(const k of KK){const q=Q.get(k).lab,d=Math.hypot(0.5*(l[0]-q[0]),l[1]-q[1],l[2]-q[2]);if(d<bd){bd=d;b=k;}}if(b>=0&&S.label[i]!==b){S.label[i]=b;if(S.keep)S.keep[i]=0;n2++;}}
         let n3=0;{const seenF=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seenF[s0]||!dm[s0])continue;const L=S.label[o+s0],q=[s0];seenF[s0]=1;let a=0,open=false;const bord=new Map();
             for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!dm[u])open=true;else if(!seenF[u]){seenF[u]=1;q.push(u);}}else if(M>=0)bord.set(M,(bord.get(M)||0)+1);}}
             if(!open&&a<8&&bord.size===1){const M=[...bord.keys()][0];for(const t of q){S.label[o+t]=M;n3++;}}}}
