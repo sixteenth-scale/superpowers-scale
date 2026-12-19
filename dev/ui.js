@@ -760,6 +760,10 @@ async function run(){S.patterned=false;
   /* now that each paint's color is measured, look-alikes are one paint (a helmet's white and the body's white) */
   if(!window._spcNoTwinPaint){twinPaints();sumAreas();}
   if(!window._spcNoMixPaint){mixPaints();sumAreas();}
+  /* the paint a print's marks were drawn in, found to be a blur of the field and another paint, is that other paint
+     wherever it is left on the figure (it would otherwise be matched to a filament of its own: a lilac for pale blue) */
+  if(S.blurMap&&S.blurMap.length){try{const LB=S.regions.map(r=>C.lab(...r.rgb)),near=rgb=>{const l=C.lab(...rgb);let b=-1,bd=Infinity;LB.forEach((q,i)=>{const d=C.dE(l,q);if(d<bd){bd=d;b=i;}});return bd<10?b:-1;};
+    for(const [,w,z] of S.blurMap){const W=near(w),Z=near(z);if(W<0||Z<0||W===Z)continue;for(let i=0;i<S.nFaces;i++)if(S.label[i]===W)S.label[i]=Z;}sumAreas();}catch(e){console.warn('blurMap',e);}}
   /* leftovers go after the paint colors are measured, so the flesh tone is read from the face, not the shadowed neck */
   await stepT('if window _spcNoStrays dropStrays active');
   if(!window._spcNoStrays){dropStrays(active,hid,photo);sumAreas();}
@@ -3103,7 +3107,8 @@ function restorePrintMarks(hid){if(!S.printMarks)return;const LB=S.regions.map(r
   const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const tot=ar.reduce((a,b)=>a+b,0);
   const unblur=(W,B)=>{let best=W,bd=Infinity;for(let Z=0;Z<LB.length;Z++){if(Z===W||Z===B||ar[Z]<0.05*tot)continue;const d=[0,1,2].map(k=>LB[Z][k]-LB[B][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;
       const t=[0,1,2].reduce((q,k)=>q+(LB[W][k]-LB[B][k])*d[k],0)/dd;if(t<0.25||t>0.97)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[W][k]-LB[B][k]-t*d[k]));if(res<=12&&res<bd){bd=res;best=Z;}}return best;};
-  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;W=unblur(W,B);if(W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
+  S.blurMap=[];
+  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;const W0=W;W=unblur(W,B);if(W!==W0&&!S.blurMap.some(q=>q[0]===W0))S.blurMap.push([W0,S.regions[W0].rgb.slice(),S.regions[W].rgb.slice()]);if(W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
   (window._spcDbg=window._spcDbg||{}).printMarksBack=n;if(n)sumAreas();}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
