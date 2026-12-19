@@ -3099,7 +3099,11 @@ function notePrintMarks(active){S.printMarks=null;const out=[],rep=[];
     for(const g of isl.values()){if(g.list.length<5)continue;const fs=[];for(const q of g.list)for(const t of q)fs.push(o+t);out.push({pi,W:S.regions[g.L].rgb.slice(),B:S.regions[g.B].rgb.slice(),faces:Int32Array.from(fs)});rep.push([p.name,g.list.length,+g.a.toFixed(0)]);}}
   if(out.length)S.printMarks=out;(window._spcDbg=window._spcDbg||{}).printMarks=rep;}
 function restorePrintMarks(hid){if(!S.printMarks)return;const LB=S.regions.map(r=>C.lab(...r.rgb)),near=rgb=>{const l=C.lab(...rgb);let b=-1,bd=Infinity;LB.forEach((q,i)=>{const d=C.dE(l,q);if(d<bd){bd=d;b=i;}});return bd<12?b:-1;};let n=0;
-  for(const m of S.printMarks){const W=near(m.W),B=near(m.B);if(W<0||B<0||W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;if(S.keep)S.keep[i]=1;n++;}}
+  /* a mark the model drew in a blur of the field and another main paint (pale blue for white on blue) is that other paint */
+  const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const tot=ar.reduce((a,b)=>a+b,0);
+  const unblur=(W,B)=>{let best=W,bd=Infinity;for(let Z=0;Z<LB.length;Z++){if(Z===W||Z===B||ar[Z]<0.05*tot)continue;const d=[0,1,2].map(k=>LB[Z][k]-LB[B][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;
+      const t=[0,1,2].reduce((q,k)=>q+(LB[W][k]-LB[B][k])*d[k],0)/dd;if(t<0.25||t>0.97)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[W][k]-LB[B][k]-t*d[k]));if(res<=12&&res<bd){bd=res;best=Z;}}return best;};
+  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;W=unblur(W,B);if(W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
   (window._spcDbg=window._spcDbg||{}).printMarksBack=n;if(n)sumAreas();}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
