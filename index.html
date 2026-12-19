@@ -10038,6 +10038,21 @@ async function run(){S.patterned=false;
          const Pm=C.mul4(T(...cg),C.mul4(Mi,T(-cb[0],-cb[1],-cb[2]))),M0=C.mul4(Fm,C.mul4(regM[good],Pm));
          const r2=C.icp(P,G,figPts.p,M0,30,false,4,al.diag/10);if(isFinite(r2.err)&&(!best||r2.err<best.err))best=r2;}
        if(best&&okM(best.M)&&best.err<errs[bad]*1.5){regM[bad]=best.M;errs[bad]=best.err;((window._spcDbg=window._spcDbg||{}).relevel=window._spcDbg.relevel||[]).push(S.parts[bad].name+" (mirror)");}}}}
+  /* a jointed thigh or calf is a short, near-round piece that can settle almost anywhere on a figure (a thigh lay on a
+     forearm, a calf lay across both feet). Its rigid leg is one long piece that sits surely, and the thigh is that leg's
+     top, the calf its bottom: where the rigid leg of that side fits well and the jointed piece fits worse, the jointed
+     piece is placed on the rigid leg instead of on the figure */
+  if(parted&&!window._spcNoLegOnRigid){const nmL=pi=>S.parts[pi].name.toLowerCase(),rep=[];
+    for(const pi of active){const nm=nmL(pi);if(!/thigh|calf|shin/.test(nm)||!regM[pi])continue;const side=/left/.test(nm)?"left":/right/.test(nm)?"right":"";if(!side)continue;
+      const R=active.find(q=>/leg/.test(nmL(q))&&!/thigh|calf|shin/.test(nmL(q))&&nmL(q).includes(side));if(R==null||!regM[R]||!(errs[R]<0.8)||!(errs[pi]>1.5*errs[R]))continue;
+      logS(`Placing ${S.parts[pi].name} on its rigid leg…`);await tick();
+      const pp=S.parts[pi],rp=S.parts[R],smp=C.samplePts(rp.m,C.mul4(regM[R],rp.M),20000,C.RNG(5)).p;let zlo=Infinity,zhi=-Infinity;for(let i=2;i<smp.length;i+=3){zlo=Math.min(zlo,smp[i]);zhi=Math.max(zhi,smp[i]);}
+      const pv=C.xf(pp.M,pp.m.v),c0=[0,0,0];for(let i=0;i<pv.length;i+=3){c0[0]+=pv[i];c0[1]+=pv[i+1];c0[2]+=pv[i+2];}for(let k=0;k<3;k++)c0[k]/=pv.length/3;
+      const top=/thigh/.test(nm),mid=(zlo+zhi)/2,ok=M=>{const z=M[2]*c0[0]+M[6]*c0[1]+M[10]*c0[2]+M[14];return top?z>mid:z<mid;};
+      try{const r=await C.registerPart(pp,{p:smp},C.grid(smp,0.5),tick,0.5,ok,null);
+        if(r&&isFinite(r.err)&&ok(r.M)&&r.err<Math.min(1.0,errs[pi])){rep.push([S.parts[pi].name,+errs[pi].toFixed(2),+r.err.toFixed(2)]);regM[pi]=r.M;errs[pi]=r.err;log(`${S.parts[pi].name} is placed on its rigid leg (fit ${r.err.toFixed(2)} mm).`);}
+        else rep.push([S.parts[pi].name,+errs[pi].toFixed(2),r&&isFinite(r.err)?+r.err.toFixed(2):null,'kept']);}catch(e){rep.push([S.parts[pi].name,String(e)]);}}
+    (window._spcDbg=window._spcDbg||{}).legOnRigid=rep;}
   /* a round head (a helmet, a dome) fits the figure almost as well at any turn, and the fit stops at the first turn that is
      nearly right. It is tried at every turn about the figure's upright, on a dense copy of the figure's head, and the best kept */
   if(parted&&!window._spcNoHeadTurn){for(const pi of active){const p=S.parts[pi];if(!/head|helmet/i.test(p.name)||!regM[pi])continue;
