@@ -762,8 +762,12 @@ async function run(){S.patterned=false;
   if(!window._spcNoMixPaint){mixPaints();sumAreas();}
   /* the paint a print's marks were drawn in, found to be a blur of the field and another paint, is that other paint
      wherever it is left on the figure (it would otherwise be matched to a filament of its own: a lilac for pale blue) */
-  if(S.blurMap&&S.blurMap.length){try{const LB=S.regions.map(r=>C.lab(...r.rgb)),near=rgb=>{const l=C.lab(...rgb);let b=-1,bd=Infinity;LB.forEach((q,i)=>{const d=C.dE(l,q);if(d<bd){bd=d;b=i;}});return bd<10?b:-1;};
-    for(const [,w,z] of S.blurMap){const W=near(w),Z=near(z);if(W<0||Z<0||W===Z)continue;for(let i=0;i<S.nFaces;i++)if(S.label[i]===W)S.label[i]=Z;}sumAreas();}catch(e){console.warn('blurMap',e);}}
+  if(S.printMarks&&S.printMarks.length){try{const LB=S.regions.map(r=>C.lab(...r.rgb)),near=rgb=>{const l=C.lab(...rgb);let b=-1,bd=Infinity;LB.forEach((q,i)=>{const d=C.dE(l,q);if(d<bd){bd=d;b=i;}});return bd<12?b:-1;};
+    const pairs=[];for(const m of S.printMarks){const W=near(m.W),B=near(m.B);if(W>=0&&B>=0&&W!==B&&!pairs.some(q=>q[0]===W&&q[1]===B))pairs.push([W,B]);}const to=new Map();
+    for(let X=0;X<S.regions.length;X++){const r=S.regions[X];if(!(r.area>0)||r.skin||r.hair||r.eye||r.piping||r.manual||X===S.skinReg)continue;for(const [W,B] of pairs){if(X===W||X===B)continue;
+        const d=[0,1,2].map(k=>LB[W][k]-LB[B][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;const t=[0,1,2].reduce((q,k)=>q+(LB[X][k]-LB[B][k])*d[k],0)/dd;if(t<0.25||t>0.97)continue;
+        if(Math.hypot(...[0,1,2].map(k=>LB[X][k]-LB[B][k]-t*d[k]))<=12){to.set(X,W);break;}}}
+    if(to.size){for(let i=0;i<S.nFaces;i++){const t=to.get(S.label[i]);if(t!=null)S.label[i]=t;}sumAreas();(window._spcDbg=window._spcDbg||{}).printBlur=[...to].map(([x,w])=>[C.rgb2hex(S.regions[x].rgb),C.rgb2hex(S.regions[w].rgb)]);}}catch(e){console.warn('printBlur',e);}}
   /* leftovers go after the paint colors are measured, so the flesh tone is read from the face, not the shadowed neck */
   await stepT('if window _spcNoStrays dropStrays active');
   if(!window._spcNoStrays){dropStrays(active,hid,photo);sumAreas();}
