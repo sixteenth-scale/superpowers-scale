@@ -714,6 +714,7 @@ async function run(){S.patterned=false;
   try{const seenP=new Set();for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
       const ks=[...ar].filter(([l,a])=>a>=2).map(([l])=>l);for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){const a=S.regions[ks[i]],b=S.regions[ks[j]];if(!a||!b)continue;const d=C.dE(C.lab(...a.rgb),C.lab(...b.rgb));
         if(d<12){const k=Math.min(ks[i],ks[j])+"|"+Math.max(ks[i],ks[j]);if(!seenP.has(k)){seenP.add(k);log(`Two paints are nearly the same color (${C.rgb2hex(a.rgb)} and ${C.rgb2hex(b.rgb)}, on ${S.parts[pi].name.replace(/^.*?_\d+_/,"")}). If they are meant to be one, give them the same filament.`);}}}}}catch(e){console.warn('dupes',e);}
+  if(!S.patterned&&!window._spcNoThighRigid)try{thighFromRigid(active,regM,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).thighRigidErr=String(e&&e.stack||e);}
   await stepT('if window _spcSnap window _spcSnap final');
   if(window._spcSnap)window._spcSnap('final',S.label,x=>S.regions[x].rgb,hid);
   await stepT('sumAreas');
@@ -1642,6 +1643,12 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
        for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){const bb=grid.get(K(cx+i,cy+j,cz+k));if(!bb)continue;for(const u of bb){if(!inS[u])continue;const dx=g.c[u*3]-x,dy=g.c[u*3+1]-y,dz=g.c[u*3+2]-z;if(dx*dx+dy*dy+dz*dz<=6.25)nn.push(u);}}
        if(nn.length<8)continue;const v=pca(nn);if(Math.abs(v[0]*LA[0]+v[1]*LA[1]+v[2]*LA[2])<0.5)drop.push(t);}
      for(const t of drop){inS[t]=0;nS--;}}
+    /* a paint whose thin runs hang off a broad field of the same paint on this piece (trunks on a hip dome, with a blurred
+       edge) is a field, not a stripe: it is left as it is */
+    {const seenC=new Uint8Array(n);let bT=0,bB=0;for(let a0=0;a0<n;a0++){if(seenC[a0]||hid[o+a0]||S.label[o+a0]!==P)continue;const c=[a0];seenC[a0]=1;let tA=0,bA=0;
+        for(let h=0;h<c.length;h++){const t=c[h];if(inS[t])tA+=A[o+t];else if(!(bl2&&bl2[t]))bA+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seenC[u]&&!hid[o+u]&&S.label[o+u]===P){seenC[u]=1;c.push(u);}}}
+        if(tA>bT){bT=tA;bB=bA;}}
+      if(bB>40&&bB>bT&&!window._spcNoFieldGuard){rep.push(S.parts[pi].name+" field");continue;}}
     if(nS<30){rep.push(S.parts[pi].name+" few");continue;}
     const RID=S.rid&&S.rid[pi];const D=(t,u)=>Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);
     const geo=(src,useR)=>{const d=new Float64Array(n).fill(Infinity),pv=new Int32Array(n).fill(-1),h=[];d[src]=0;hpush(h,[0,src]);
@@ -3051,6 +3058,26 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
       const L=S.label[oR+j];if(boot.has(L)&&L!==cur){S.label[oC+t]=L;ch++;}}
     rep.push(S.parts[Cf].name.replace(/^.*?_\d+_/,"")+"<"+S.parts[R].name.replace(/^.*?_\d+_/,"")+" hit"+hit+" ch"+ch);}
   (window._spcDbg=window._spcDbg||{}).bootRigid=rep;}
+/* a jointed thigh is the top of the rigid leg cut at the knee: the same sculpt, and the rigid leg sits on the figure better
+   (one long piece). The thigh is laid on its rigid leg and takes the rigid leg's paint wherever the two surfaces are the
+   same surface, so both versions of the leg carry the same trunks edge on the same ridge. The knee, where the thigh is cut
+   and the rigid leg is not, has no match and keeps its own paint. */
+function thighFromRigid(active,regM,hid){const rep=[];const nm=pi=>S.parts[pi].name.toLowerCase();
+  for(const Th of active){if(!/thigh/.test(nm(Th)))continue;const side=/left/.test(nm(Th))?"left":/right/.test(nm(Th))?"right":"";
+    const R=active.find(q=>/leg/.test(nm(q))&&!/thigh|calf|shin/.test(nm(q))&&nm(q).includes(side));if(R==null||!regM||!regM[Th]||!regM[R])continue;
+    const gT=pieceGeo(Th,regM),gR=pieceGeo(R,regM),G=C.grid(gR.c,0.5),oT=S.offs[Th],oR=S.offs[R];
+    const P=[],step=Math.max(1,Math.floor(gT.n/4000));for(let t=0;t<gT.n;t+=step)P.push([gT.c[t*3],gT.c[t*3+1],gT.c[t*3+2]]);
+    const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],r=C.icp(P,G,gR.c,I,40,false,4,3);if(!r||!isFinite(r.err)){rep.push(nm(Th)+" no fit");continue;}
+    const M=r.M,lab=new Int32Array(gT.n).fill(-2);let hit=0,ch=0;
+    for(let t=0;t<gT.n;t++){const x=gT.c[t*3],y=gT.c[t*3+1],z=gT.c[t*3+2],X=M[0]*x+M[4]*y+M[8]*z+M[12],Y=M[1]*x+M[5]*y+M[9]*z+M[13],Z=M[2]*x+M[6]*y+M[10]*z+M[14];
+      const [j,d]=G.near(X,Y,Z,3);if(j<0||d>0.35)continue;
+      const nx=M[0]*gT.fn[t*3]+M[4]*gT.fn[t*3+1]+M[8]*gT.fn[t*3+2],ny=M[1]*gT.fn[t*3]+M[5]*gT.fn[t*3+1]+M[9]*gT.fn[t*3+2],nz=M[2]*gT.fn[t*3]+M[6]*gT.fn[t*3+1]+M[10]*gT.fn[t*3+2];
+      if(nx*gR.fn[j*3]+ny*gR.fn[j*3+1]+nz*gR.fn[j*3+2]<0.7)continue;hit++;const L=S.label[oR+j];if(L>=0)lab[t]=L;}
+    /* only when the thigh really is the rigid leg's top: most of it lies on it */
+    if(hit<0.5*gT.n){rep.push(nm(Th)+" lies on "+Math.round(100*hit/gT.n)+"%: left");continue;}
+    for(let t=0;t<gT.n;t++)if(lab[t]>=0&&lab[t]!==S.label[oT+t]&&!(S.keepHard&&S.keepHard[oT+t])){S.label[oT+t]=lab[t];ch++;}
+    rep.push(nm(Th).replace(/^.*?_\d+_/,"")+" fit "+r.err.toFixed(2)+" on "+Math.round(100*hit/gT.n)+"% ch"+ch);}
+  (window._spcDbg=window._spcDbg||{}).thighRigid=rep;}
 /* last pass on the legs: specks go. A patch of any paint under 1.2 mm² with one paint round it takes that paint
    (gold flecks beside a stripe, black flecks in red); a black patch closed in by trim on a boot toe up to 8 mm²
    becomes trim. Then the hip-cap edge on the rigid legs is rounded off */
