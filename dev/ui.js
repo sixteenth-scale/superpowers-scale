@@ -1770,7 +1770,9 @@ function redrawStripes(active,hid){const rep=[];if(!S.stripes){(window._spcDbg=w
     /* clear the old stripe (and any bits of it within 4 mm of the line), then paint the even stripe */
     /* what is about to be cleared is many times what one even line of this length would cover: this paint is a field on the
        piece (trunks on a hip dome with a blurred edge), not a stripe, and it is left as it is */
-    {let sa=0;for(let t=0;t<n;t++)if(inS[t])sa+=A[o+t];if(sa>40&&sa>4*(L*W+5)&&!window._spcNoFieldGuard){rep.push(S.parts[pi].name.replace(/^.*?_\d+_/,"")+" field "+sa.toFixed(0)+"mm2 for a "+L.toFixed(1)+"mm line: left");continue;}}
+    {const sc=new Uint8Array(n),q=[];for(const t of path)if(S.label[o+t]===P&&!sc[t]){sc[t]=1;q.push(t);}for(let t=0;t<n;t++)if(inS[t]&&!sc[t]&&dl(t)<=2){sc[t]=1;q.push(t);}let sa=0;
+      for(let h=0;h<q.length;h++){const t=q[h];if(!(bl2&&bl2[t]))sa+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!sc[u]&&!hid[o+u]&&S.label[o+u]===P){sc[u]=1;q.push(u);}}}
+      if(sa>40&&sa>4*(L*W+5)&&!window._spcNoFieldGuard){rep.push(S.parts[pi].name.replace(/^.*?_\d+_/,"")+" field "+sa.toFixed(0)+"mm2 for a "+L.toFixed(1)+"mm line: left");continue;}}
     let cl=0,pa=0;const dCache=new Float32Array(n).fill(-1);const DL=t=>dCache[t]>=0?dCache[t]:(dCache[t]=dl(t));
     const inS0=inS.slice();
     for(let t=0;t<n;t++)if(inS[t]){ /* every thin run of the stripe paint goes; only the one even line comes back */S.label[o+t]=B;S.keep[o+t]=0;cl++;}
