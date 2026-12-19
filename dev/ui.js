@@ -739,7 +739,7 @@ async function run(){S.patterned=false;
   try{const seenP=new Set();for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
       const ks=[...ar].filter(([l,a])=>a>=2).map(([l])=>l);for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){const a=S.regions[ks[i]],b=S.regions[ks[j]];if(!a||!b)continue;const d=C.dE(C.lab(...a.rgb),C.lab(...b.rgb));
         if(d<12){const k=Math.min(ks[i],ks[j])+"|"+Math.max(ks[i],ks[j]);if(!seenP.has(k)){seenP.add(k);log(`Two paints are nearly the same color (${C.rgb2hex(a.rgb)} and ${C.rgb2hex(b.rgb)}, on ${S.parts[pi].name.replace(/^.*?_\d+_/,"")}). If they are meant to be one, give them the same filament.`);}}}}}catch(e){console.warn('dupes',e);}
-  if(!window._spcNoTwinPaint)twinPaints();
+  if(!window._spcNoTwinPaint)twinPaints(true);
   if(!S.patterned&&!window._spcNoThighRigid)try{thighFromRigid(active,regM,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).thighRigidErr=String(e&&e.stack||e);}
   await stepT('if window _spcSnap window _spcSnap final');
   if(window._spcSnap)window._spcSnap('final',S.label,x=>S.regions[x].rgb,hid);
@@ -3085,7 +3085,10 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
   (window._spcDbg=window._spcDbg||{}).bootRigid=rep;}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
-function twinPaints(){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
+function twinPaints(byFaces){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
+    /* at the end a paint is judged by the color its own faces really have (a paint made for a head starts from a guess) */
+    if(byFaces&&S.raw){const acc=S.regions.map(()=>[0,0,0,0]);for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l<0)continue;const a=S.area[i],q=acc[l];q[0]+=S.raw[i*3]*a;q[1]+=S.raw[i*3+1]*a;q[2]+=S.raw[i*3+2]*a;q[3]+=a;}
+      acc.forEach((q,i)=>{if(q[3]>0&&!S.regions[i].piping&&!S.regions[i].role)LB[i]=C.lab(q[0]/q[3],q[1]/q[3],q[2]/q[3]);});}
     const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x||!(ar[x]>0))continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&!S.regions[y].piping&&!S.regions[y].manual&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
     if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];const dbg=(window._spcDbg=window._spcDbg||{});dbg.twinPaint=(dbg.twinPaint||[]).concat(to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean));}}catch(e){console.warn('twinPaint',e);}}
 /* a jointed thigh is the top of the rigid leg cut at the knee: the same sculpt, and the rigid leg sits on the figure better

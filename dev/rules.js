@@ -334,8 +334,15 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         const Q=new Map();for(const k of K){const q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
         /* only paints the photos tell apart plainly */
         const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2)continue;
-        let n2=0;for(let t=0;t<n;t++){const i=o+t;if(!mask[t]||hid[i]||!ps[i]||(S.keepHard&&S.keepHard[i]))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);let b=-1,bd=Infinity;
-          for(const k of KK){const q=Q.get(k).lab,d=Math.hypot(l[0]-q[0],l[1]-q[1],l[2]-q[2]);if(d<bd){bd=d;b=k;}}if(b>=0&&S.label[i]!==b){S.label[i]=b;n2++;}}
+        /* where the photos and the paint differ only by a thin strip along an edge, the edge stays where it was set (on the
+           sculpt); a difference with body to it (a marking the plate does not have, or one it lacks) follows the photos */
+        const want=new Int32Array(n).fill(-1);for(let t=0;t<n;t++){const i=o+t;if(!mask[t]||hid[i]||!ps[i]||(S.keepHard&&S.keepHard[i]))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);let b=-1,bd=Infinity;
+          for(const k of KK){const q=Q.get(k).lab,d=Math.hypot(l[0]-q[0],l[1]-q[1],l[2]-q[2]);if(d<bd){bd=d;b=k;}}if(b>=0&&S.label[i]!==b)want[t]=b;}
+        const g=pieceGeo(J.pi,null),dep=new Float32Array(n).fill(Infinity),hp=[];for(let t=0;t<n;t++)if(want[t]<0){dep[t]=0;}
+        for(let t=0;t<n;t++){if(want[t]<0)continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||want[u]<0){const d0=0.5*Math.sqrt(A[o+t]);if(d0<dep[t]){dep[t]=d0;}}}}
+        {const df=[];for(let t=0;t<n;t++)if(want[t]>=0)df.push(t);for(let pass=0;pass<80;pass++){let ch=false;for(const t of df){if(!isFinite(dep[t]))continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||want[u]<0)continue;const nd=Math.fround(dep[t]+Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]));if(nd<dep[u]){dep[u]=nd;ch=true;}}}if(!ch)break;}}
+        let n2=0;{const sc=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(sc[s0]||want[s0]<0)continue;const q=[s0];sc[s0]=1;let md=0;for(let h=0;h<q.length;h++){const t=q[h];if(isFinite(dep[t])&&dep[t]>md)md=dep[t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!sc[u]&&want[u]===want[s0]&&S.label[o+u]===S.label[o+s0]){sc[u]=1;q.push(u);}}}
+            if(md>=0.6)for(const t of q){S.label[o+t]=want[t];n2++;}}}
         /* flecks closed in by one paint */
         let n3=0;{const seenF=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seenF[s0]||!mask[s0])continue;const L=S.label[o+s0],q=[s0];seenF[s0]=1;let a=0,open=false;const bord=new Map();
             for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!mask[u])open=true;else if(!seenF[u]){seenF[u]=1;q.push(u);}}else if(M>=0)bord.set(M,(bord.get(M)||0)+1);}}
