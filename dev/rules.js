@@ -329,7 +329,8 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
        Photo-only runs are painted from the photos already. */
     if(!window._spcNoPlatePhotos&&S.photoTrue&&S.photoSeen&&S.photoOnlyRun===false){try{
       const statP=statOf(S.photoTrue,S.photoSeen),pt=S.photoTrue,ps=S.photoSeen,pw=S.photoWt;
-      for(const J of jobs){if(!/torso|chest|body/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi];const dm=new Uint8Array(n);
+      /* (the head too: a helmet's ear discs and visor are plain in the side photos) */
+      for(const J of jobs){if(!/torso|chest|body|head|helmet/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi];const dm=new Uint8Array(n);
         const sh=new Map();let tot=0;for(let t=0;t<n;t++){const i=o+t;if(hid[i]||!ps[i]||(pw&&pw[i]<0.5))continue;dm[t]=1;const l=S.label[i];if(l<0)continue;sh.set(l,(sh.get(l)||0)+A[i]);tot+=A[i];}
         const K=[...sh].filter(([k,a])=>a>=0.02*tot).sort((x,y)=>y[1]-x[1]).map(([k])=>k);if(K.length<2)continue;
         const Q=new Map();for(const k of K){const q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
@@ -340,7 +341,7 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         let n3=0;{const seenF=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seenF[s0]||!dm[s0])continue;const L=S.label[o+s0],q=[s0];seenF[s0]=1;let a=0,open=false;const bord=new Map();
             for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!dm[u])open=true;else if(!seenF[u]){seenF[u]=1;q.push(u);}}else if(M>=0)bord.set(M,(bord.get(M)||0)+1);}}
             if(!open&&a<8&&bord.size===1){const M=[...bord.keys()][0];for(const t of q){S.label[o+t]=M;n3++;}}}}
-        rt.push(['torso','painted from the photos',J.name,KK.length,n2,n3]);if(n2+n3)rep.push(`${J.name.replace(/^.*?_\d+_/,"")}: painted from the photos, ${n2+n3} faces repainted`);}
+        rt.push(['torso and head','painted from the photos',J.name,KK.length,n2,n3]);if(n2+n3)rep.push(`${J.name.replace(/^.*?_\d+_/,"")}: painted from the photos, ${n2+n3} faces repainted`);}
     }catch(e){console.warn('platePhotos',e);(dbg.platePhotosErr=String(e&&e.stack||e));}}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
       /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
