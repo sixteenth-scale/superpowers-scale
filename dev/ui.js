@@ -2246,7 +2246,7 @@ function headFix(active,regM,hid,L){const rep=[];
     let r=0,gg=0,b=0,w=0,nh=0;for(let t=0;t<n;t++){if(!hair[t])continue;nh++;if(hid[o+t])continue;const a=A[o+t];r+=S.raw[(o+t)*3]*a;gg+=S.raw[(o+t)*3+1]*a;b+=S.raw[(o+t)*3+2]*a;w+=a;}
     /* on a figure colored from a textured model the head wears what the model says (a gold helmet, a mask in two
        paints), so those paints stay as solved; only a photo-painted head is given one hair paint on the hair filament */
-    if(w>0&&S.colored){rep.push("head keeps model paints (no hair region) "+C.rgb2hex([r/w,gg/w,b/w]));}
+    if(w>0&&(S.colored||S.photoOnlyRun===false)){rep.push("head keeps model paints (no hair region) "+C.rgb2hex([r/w,gg/w,b/w]));}
     else if(w>0){const HR=S.regions.length;S.regions.push({id:HR,rgb:[r/w,gg/w,b/w],fil:-1,area:0,dE:0,patch:false,hair:true});
       for(let t=0;t<n;t++)if(hair[t])S.label[o+t]=HR;rep.push("hair "+C.rgb2hex([r/w,gg/w,b/w])+" "+(100*w/vis).toFixed(0)+"%");}
     /* eyes */
