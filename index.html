@@ -11302,6 +11302,8 @@ function twinLegs(active,hid){const rep=[];if(!S.raw)return rep;const R=S.region
     const bOf=new Map();for(let t=0;t<gB.n;t++){const u=b2a[t];if(u<0)continue;let L=bOf.get(u);if(!L){L=[];bOf.set(u,L);}L.push(t);}
     const seen=new Uint8Array(gA.n);let toA=0,toB=0,held=0,patches=0;
     for(let s0=0;s0<gA.n;s0++){if(seen[s0])continue;const la=S.label[oA+s0],lb=LB[s0];if(la<0||lb<0||la===lb)continue;
+      /* a print differs side to side: its marks are not a twin's to copy */
+      if(S.printPairs){const pp=S.printPairs.get(a)||S.printPairs.get(b);if(pp&&pp.includes(la)&&pp.includes(lb)){seen[s0]=1;continue;}}
       const q=[s0];seen[s0]=1;let ar=0,vA=0,vB=0;
       for(let h=0;h<q.length;h++){const t=q[h],i=oA+t;ar+=S.area[i];const e=ev(i);if(e===la)vA+=S.area[i];else if(e===lb)vB+=S.area[i];
         const bs=bOf.get(t);if(bs)for(const u of bs){const e2=ev(oB+u);if(e2===la)vA+=S.area[oB+u];else if(e2===lb)vB+=S.area[oB+u];}
@@ -12833,7 +12835,7 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
 /* a printed pattern (white boomerangs scattered over a blue tunic): many small marks of one paint, each closed in by one
    field paint, on one piece. The passes that set color edges on the sculpt and tidy a limb all take a small mark for a
    speck and paint it out. The marks are noted while the colors are fresh and put back once those passes are done. */
-function notePrintMarks(active){S.printMarks=null;/* only with a colored model: on a photo-only run a small island is a shadow or a glint, not a print */if(S.photoOnlyRun!==false)return;S.printMarks=null;const out=[],rep=[];
+function notePrintMarks(active){S.printMarks=null;S.printPairs=null;/* only with a colored model: on a photo-only run a small island is a shadow or a glint, not a print */if(S.photoOnlyRun!==false)return;S.printMarks=null;const out=[],rep=[];
   for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];if(!nb)continue;const seen=new Uint8Array(n),isl=new Map();
     for(let s0=0;s0<n;s0++){if(seen[s0])continue;const L=S.label[o+s0];if(L<0){seen[s0]=1;continue;}const q=[s0];seen[s0]=1;let a=0;const bord=new Map();let bl=0;
       for(let h=0;h<q.length&&q.length<60000;h++){const t=q[h];a+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!seen[u]){seen[u]=1;q.push(u);}}else if(M>=0){bord.set(M,(bord.get(M)||0)+1);bl++;}}}
@@ -12846,7 +12848,7 @@ function restorePrintMarks(hid){if(!S.printMarks)return;const LB=S.regions.map(r
   const unblur=(W,B)=>{let best=W,bd=Infinity;for(let Z=0;Z<LB.length;Z++){if(Z===W||Z===B||ar[Z]<0.05*tot)continue;const d=[0,1,2].map(k=>LB[Z][k]-LB[B][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;
       const t=[0,1,2].reduce((q,k)=>q+(LB[W][k]-LB[B][k])*d[k],0)/dd;if(t<0.25||t>0.97)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[W][k]-LB[B][k]-t*d[k]));if(res<=12&&res<bd){bd=res;best=Z;}}return best;};
   S.blurMap=[];
-  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;const W0=W;W=unblur(W,B);if(W!==W0&&!S.blurMap.some(q=>q[0]===W0))S.blurMap.push([W0,S.regions[W0].rgb.slice(),S.regions[W].rgb.slice()]);if(W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
+  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;const W0=W;W=unblur(W,B);if(W!==W0&&!S.blurMap.some(q=>q[0]===W0))S.blurMap.push([W0,S.regions[W0].rgb.slice(),S.regions[W].rgb.slice()]);if(W===B)continue;(S.printPairs=S.printPairs||new Map()).set(m.pi,[W,B,W0]);for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
   (window._spcDbg=window._spcDbg||{}).printMarksBack=n;if(n)sumAreas();}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
@@ -14229,6 +14231,42 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!dm[u])open=true;else if(!seenF[u]){seenF[u]=1;q.push(u);}}else if(M>=0)bord.set(M,(bord.get(M)||0)+1);}}
             if(!open&&a<8&&bord.size===1){const M=[...bord.keys()][0];for(const t of q){S.label[o+t]=M;n3++;}}}}
         rt.push(['torso and head','painted from the photos',J.name,KK.length,n2,n3]);if(n2+n3)rep.push(`${J.name.replace(/^.*?_\d+_/,"")}: painted from the photos, ${n2+n3} faces repainted`);}
+      /* a limb that carries a print (marks painted on, nothing sculpted): a generated model blurs a print into blobs, the photos
+         show each mark. Between the print's two paints only, every face a photo sees squarely takes the one its photo color
+         is nearer; how the two read is taken from the torso and head, which are painted from the photos already */
+      /* (a figure wears a print when three pieces or more carry the same marks; then every piece that wears both paints of it
+         is part of the print, whether or not enough of its own marks survived to be counted) */
+      if(S.printPairs&&!window._spcNoPrintPhotos){const cnt=new Map();for(const [pi,pp] of S.printPairs){const k=pp[0]+'|'+pp[1];cnt.set(k,(cnt.get(k)||0)+1);}
+        let fig=null;for(const [k,c] of cnt)if(c>=3&&(!fig||c>fig.c))fig={k,c};
+        if(fig){const pp0=[...S.printPairs.values()].find(pp=>pp[0]+'|'+pp[1]===fig.k);
+          for(const J of jobs){if(S.printPairs.has(J.pi)||/pin|peg/i.test(J.name))continue;let aw=0,ab=0;for(let t=0;t<J.n;t++){const i=J.o+t;if(hid[i])continue;const l=S.label[i];if(l===pp0[0]||l===pp0[2])aw+=A[i];else if(l===pp0[1])ab+=A[i];}
+            if(aw>=2&&ab>=2)S.printPairs.set(J.pi,pp0.slice());}}
+        const printFig=!!fig;const body=jobs.filter(J=>/torso|chest|body|head|helmet/i.test(J.name));
+        const readOf=k=>{let q=statP(f=>{for(const J2 of body)for(let t=0;t<J2.n;t++){const i=J2.o+t;if(S.label[i]===k&&(!pw||pw[i]>=0.5))f(i);}});
+          if(!q||!(q.a>=5))q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});return q&&q.a>=5?q:null;};
+        for(const J of jobs){const pp=S.printPairs.get(J.pi);if(!pp)continue;const [W,B,W0]=pp,o=J.o,n=J.n,nb=S.nb[J.pi];if(!printFig||pp[0]+'|'+pp[1]!==fig.k)continue;const inP0=l=>l===W||l===B||l===W0;let n2=0;
+          /* the print is the field that carries marks: a stretch of the field paint with no mark on it (a boot stripe, a band) is
+             not print, and a glint on it is not a mark */
+          const zone=new Uint8Array(n);{const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!inP0(S.label[o+s0]))continue;const q=[s0];seen[s0]=1;let aw=0;
+              for(let h=0;h<q.length;h++){const t=q[h];if(S.label[o+t]!==B&&!hid[o+t])aw+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&inP0(S.label[o+u])){seen[u]=1;q.push(u);}}}
+              if(aw>=1)for(const t of q)zone[t]=1;}}
+          const inP=(l,t)=>zone[t]&&inP0(l);
+          if(!/torso|chest|body|head|helmet/i.test(J.name)){const qW=readOf(W),qB=readOf(B);
+            if(qW&&qB&&gap(qW,qB)){for(let t=0;t<n;t++){const i=o+t;if(hid[i]||!ps[i]||(pw&&pw[i]<0.5)||!inP(S.label[i],t))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);
+                const dW=Math.hypot(0.5*(l[0]-qW.lab[0]),l[1]-qW.lab[1],l[2]-qW.lab[2]),dB=Math.hypot(0.5*(l[0]-qB.lab[0]),l[1]-qB.lab[1],l[2]-qB.lab[2]),b=dW<dB?W:B;if(S.label[i]!==b){S.label[i]=b;if(S.keep)S.keep[i]=0;n2++;}}}
+            else rt.push(['print','photos cannot tell its paints apart',J.name]);}
+          /* and every mark is one clean shape: gaps and spurs finer than the nozzle can lay are closed and cut, flecks dropped */
+          let n3=0;if(!window._spcNoPrintClean){const g=pieceGeo(J.pi,null),vis=new Uint8Array(n),m=new Uint8Array(n);for(let t=0;t<n;t++){const l=S.label[o+t];if(inP(l,t)){vis[t]=1;if(l!==B)m[t]=1;}}
+            /* (the marks only: a broad field of the mark paint — a scarf, a belt, a chest plate — keeps its own edge) */
+            {const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!m[s0])continue;const q=[s0];seen[s0]=1;let a=0;for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&m[u]&&!seen[u]){seen[u]=1;q.push(u);}}}
+                if(a>60)for(const t of q){m[t]=0;vis[t]=0;}}}
+            const sm=RULES.smooth(g,nb,m,vis,0.25,0.2);
+            const drop=(val,minA)=>{const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!vis[s0]||sm[s0]!==val)continue;const q=[s0];seen[s0]=1;let a=0,open=false;
+                for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(!vis[u]){open=true;continue;}if(sm[u]===val&&!seen[u]){seen[u]=1;q.push(u);}}}
+                if(a<minA&&!open)for(const t of q)sm[t]=1-val;}};
+            drop(1,1.5);drop(0,1.5);
+            for(let t=0;t<n;t++){if(!vis[t])continue;const b=sm[t]?W:B;if(S.label[o+t]!==b){S.label[o+t]=b;if(S.keep)S.keep[o+t]=0;n3++;}}}
+          rt.push(['print','painted from the photos and cleaned',J.name,n2,n3]);}}
     }catch(e){console.warn('platePhotos',e);(dbg.platePhotosErr=String(e&&e.stack||e));}}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
       /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
