@@ -446,10 +446,28 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
               if(a<1||a>60||!bl)continue;let X=-1,bv=0;for(const [mm,v] of bord)if(v>bv){bv=v;X=mm;}if(X===H||bv<0.9*bl)continue;
               let best=-1,bd=Infinity;for(let Z=0;Z<S.regions.length;Z++){if(Z===K||Z===H||arF[Z]<0.05*totF)continue;const z=C.lab(...S.regions[Z].rgb),d=Math.hypot(m[0]/a-z[0],m[1]/a-z[1],m[2]/a-z[2]);if(d<bd){bd=d;best=Z;}}
               if(best>=0){for(const t of q){S.label[o+t]=best;if(S.keep)S.keep[o+t]=0;nE++;}rt.push(['head','island of skin paint',+a.toFixed(1),X,best]);}}}
+          /* a raised shape on the cap that the photos show in another of the figure's main paints (an emblem): where the cap's
+             faces read as that paint and most of the patch stands proud of the surface, it is that paint. A glint reads
+             white too, but lies on the smooth cap */
+          {const h7=RULES.localHeight(g,A,o,0.7);for(const [X,aX] of arH){if(X===K||X===H||aX<0.1*totH)continue;const qX=readP(X);if(!qX)continue;
+              const cand=[];for(let Z=0;Z<S.regions.length;Z++){if(Z===X||Z===K||Z===H||arF[Z]<0.05*totF)continue;const qZ=readP(Z);if(qZ&&gap(qZ,qX))cand.push([Z,qZ]);}if(!cand.length)continue;
+              const to=new Int32Array(n).fill(-1);for(let t=0;t<n;t++){const i=o+t;if(!vis[t]||S.label[i]!==X||!ps[i]||(pw&&pw[i]<0.4))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);
+                let b=-1,bd=Math.hypot(0.5*(l[0]-qX.lab[0]),l[1]-qX.lab[1],l[2]-qX.lab[2]);for(const [Z,qZ] of cand){const d=Math.hypot(0.5*(l[0]-qZ.lab[0]),l[1]-qZ.lab[1],l[2]-qZ.lab[2]);if(d<bd){bd=d;b=Z;}}to[t]=b;}
+              const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||to[s0]<0)continue;const Z=to[s0],q=[s0];seen[s0]=1;let a=0,up=0;
+                for(let h2=0;h2<q.length;h2++){const t=q[h2];a+=A[o+t];if(h7[t]>(window._spcEmbH||0.03))up+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&to[u]===Z){seen[u]=1;q.push(u);}}}
+                if(a<2)continue;rt.push(['head','photo shows another paint on the cap',+a.toFixed(1),+(up/a).toFixed(2),X,Z]);
+                if(a>80)continue;if(up>=(window._spcEmbUp||0.5)*a){for(const t of q){S.label[o+t]=Z;if(S.keep)S.keep[o+t]=0;nE++;}continue;}
+                /* the photo sits a little off the sculpt: a raised shape of the cap within 2 mm of the patch, and of its size, is what the photo saw */
+                const rs=new Uint8Array(n),mp=J.masks.piping,mq=J.masks.patches;for(let t=0;t<n;t++)rs[t]=vis[t]&&S.label[o+t]===X&&(((mp&&mp[t])||(mq&&mq[t]))||h7[t]>0.05)?1:0;
+                const [lr,arr]=RULES.comps(g,nb,A,o,rs),dn=RULES.geo(g,nb,Uint8Array.from({length:n},(_,t)=>seen[t]&&to[t]===Z&&q.includes(t)?1:0),2);let bk=-1,bdist=Infinity;
+                for(let t=0;t<n;t++){const k=lr[t];if(k<0||!(dn[t]<=2)||arr[k]<0.5*a||arr[k]>6*a)continue;if(dn[t]<bdist){bdist=dn[t];bk=k;}}
+                rt.push(['head','raised shape near it',bk,bk>=0?+arr[bk].toFixed(1):0,+bdist.toFixed(2)]);
+                if(bk>=0)for(let t=0;t<n;t++)if(lr[t]===bk){S.label[o+t]=Z;if(S.keep)S.keep[o+t]=0;nE++;}}}}
           /* hair by its texture */
           let nH=0;if(H>=0&&K>=0){const [lab,ar]=RULES.comps(g,nb,A,o,tex);const aH=new Float64Array(ar.length),aK=new Float64Array(ar.length);
             for(let t=0;t<n;t++){const k=lab[t];if(k<0||!vis[t])continue;const l=S.label[o+t];if(l===H)aH[k]+=A[o+t];else if(l===K)aK[k]+=A[o+t];}
-            for(let t=0;t<n;t++){const k=lab[t];if(k<0||ar[k]<3)continue;if(S.label[o+t]===K&&aH[k]>=0.3*(aH[k]+aK[k])){S.label[o+t]=H;if(S.keep)S.keep[o+t]=0;nH++;}}
+            for(let t=0;t<n;t++){const k=lab[t];if(k<0||ar[k]<3)continue;/* (a broad textured stretch is a beard on little evidence; a small one — an eye socket under a brow — needs to be hair mostly) */
+              if(S.label[o+t]===K&&aH[k]>=(ar[k]>=10?0.15:0.5)*(aH[k]+aK[k])){S.label[o+t]=H;if(S.keep)S.keep[o+t]=0;nH++;}}
             const vHK=new Uint8Array(n),m=new Uint8Array(n);for(let t=0;t<n;t++){const l=S.label[o+t];if(l===H||l===K){vHK[t]=1;if(l===H)m[t]=1;}}
             const sm=RULES.smooth(g,nb,m,vHK,0.2,0.15);
             {const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!vHK[s0]||!sm[s0])continue;const q=[s0];seen[s0]=1;let a=0;for(let h2=0;h2<q.length;h2++){const t=q[h2];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&vHK[u]&&sm[u]&&!seen[u]){seen[u]=1;q.push(u);}}}if(a<1.5)for(const t of q)sm[t]=0;}}

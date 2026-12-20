@@ -3604,7 +3604,11 @@ async function photoProject(files,fig,active,regM){
         const sc=score(bh,bz,co,si,sz)-0.01*N*(Math.hypot(bh,bz)/R+Math.abs(th)/8+Math.abs(sz-1)/0.06);if(sc>best+1e-9){best=sc;bt=th;bs=sz;}}
       {const a=bt*Math.PI/180,co=Math.cos(a),si=Math.sin(a);let b2=best,h2=bh,z2=bz;for(let dh=bh-0.5;dh<=bh+0.5+1e-9;dh+=st)for(let dz=bz-0.5;dz<=bz+0.5+1e-9;dz+=st){
           const sc=score(dh,dz,co,si,bs)-0.01*N*(Math.hypot(dh,dz)/R+Math.abs(bt)/8+Math.abs(bs-1)/0.06);if(sc>b2+1e-9){b2=sc;h2=dh;z2=dz;}}best=b2;bh=h2;bz=z2;}}
-    if(best<base+0.02*N)return null;const a=bt*Math.PI/180;
+    if(best<base+0.02*N)return null;
+    /* a fit that ran to the end of its reach found no resting place: the photo's own color noise carried it there (a helmet's plain
+       white fits anywhere). The whole-figure fit stands */
+    if(Math.hypot(bh,bz)>R||Math.abs(bt)>=8){pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" at the end of its reach, left");return null;}
+    const a=bt*Math.PI/180;
     pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
     return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
