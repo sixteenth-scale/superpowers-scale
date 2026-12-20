@@ -9884,11 +9884,44 @@ function renderPieces(){
 q("spcGo").onclick=()=>run().catch(e=>{q("spcGo").disabled=false;console.error(e);
   if(e.url){q("spcLog").innerHTML=`<span class="err">${esc(e.message)}</span>\n1. <a href="${esc(e.url)}" target="_blank" rel="noopener">Download the painted figure</a> (a .glb file — no extra Meshy credits)\n2. Drop it into box 3\n3. Click Color it again`;return;}
   log(e.message||String(e),true);});
+/* ---- test-harness checkpoints: the run's state is stored in the browser's own database at two points, so a later run of
+   changed code can start there instead of placing and solving everything again. Nothing here runs unless the harness asks. ---- */
+const CK_SKIP='__ckSkip';
+function ckPack(v,memo){if(v===null||v===undefined)return v;const t=typeof v;if(t==='function'||t==='symbol')return {[CK_SKIP]:1};if(t!=='object')return v;
+  if(memo.has(v))return memo.get(v);
+  if(ArrayBuffer.isView(v)||v instanceof ArrayBuffer||v instanceof Date){memo.set(v,v);return v;}
+  if(Array.isArray(v)){const o=new Array(v.length);memo.set(v,o);for(let i=0;i<v.length;i++)o[i]=ckPack(v[i],memo);return o;}
+  if(v instanceof Map){const o=new Map();memo.set(v,o);for(const [k,x] of v){const kk=ckPack(k,memo);if(kk&&kk[CK_SKIP])continue;o.set(kk,ckPack(x,memo));}return o;}
+  if(v instanceof Set){const o=new Set();memo.set(v,o);for(const x of v){const xx=ckPack(x,memo);if(!(xx&&xx[CK_SKIP]))o.add(xx);}return o;}
+  const pr=Object.getPrototypeOf(v);if(pr!==Object.prototype&&pr!==null){const o={[CK_SKIP]:1};memo.set(v,o);return o;}
+  const o={};memo.set(v,o);for(const k of Object.keys(v))o[k]=ckPack(v[k],memo);return o;}
+const ckIsSkip=x=>!!(x&&typeof x==='object'&&x[CK_SKIP]);
+const ckPlain=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&!ArrayBuffer.isView(x)&&!(x instanceof Map)&&!(x instanceof Set)&&!(x instanceof ArrayBuffer)&&!(x instanceof Date);
+/* saved onto live: what could not be stored (a viewer object, a file handle) keeps the live one */
+function ckMerge(live,saved,memo){if(ckIsSkip(saved))return live;if(saved&&typeof saved==='object'&&memo.has(saved))return memo.get(saved);
+  if(Array.isArray(saved)){memo.set(saved,saved);const lv=Array.isArray(live)?live:[];for(let i=0;i<saved.length;i++)saved[i]=ckMerge(lv[i],saved[i],memo);return saved;}
+  if(saved instanceof Map){memo.set(saved,saved);for(const [k,x] of [...saved])if(ckIsSkip(x))saved.delete(k);else saved.set(k,ckMerge(undefined,x,memo));return saved;}
+  if(ckPlain(saved)){const tgt=live&&typeof live==='object'&&!Array.isArray(live)&&!ArrayBuffer.isView(live)&&!(live instanceof Map)&&!(live instanceof Set)?live:{};memo.set(saved,tgt);
+    for(const k of Object.keys(saved)){if(ckIsSkip(saved[k]))continue;tgt[k]=ckMerge(tgt[k],saved[k],memo);}return tgt;}
+  return saved;}
+const ckDB=()=>new Promise((res,rej)=>{const r=indexedDB.open('spcCkpt',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+async function ckSave(id,locals){const t0=performance.now();const memo=new Map(),rec={S:ckPack(S,memo),locals:ckPack(locals,memo),dbg:ckPack(window._spcDbg||{},memo),prog:window._spcProg,win:{}};
+  /* what the run left on the page for its own later steps and for the harness (the hidden-face map, the placements) */
+  for(const k of Object.keys(window)){if(!/^_spc/.test(k)||/^_spc(S|C|Fn|Dbg|Snaps?|Resume|Ckpt)/.test(k))continue;const v=window[k];if(v&&typeof v==='object'){const pk=ckPack(v,memo);if(!ckIsSkip(pk))rec.win[k]=pk;}}
+  const db=await ckDB();await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(rec,(window._spcCkptKey||'run')+':'+id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);});db.close();
+  console.log('PS checkpoint '+id+' saved in '+Math.round(performance.now()-t0)+' ms');}
+async function ckLoad(id){const t0=performance.now();const db=await ckDB();const rec=await new Promise((res,rej)=>{const r=db.transaction('kv','readonly').objectStore('kv').get((window._spcCkptKey||'run')+':'+id);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});db.close();
+  if(!rec)throw new Error('no checkpoint '+id+' for '+(window._spcCkptKey||'run'));
+  const memo=new Map();ckMerge(S,rec.S,memo);window._spcDbg=ckMerge(window._spcDbg||{},rec.dbg,memo);if(rec.prog!=null)window._spcProg=rec.prog;
+  for(const k of Object.keys(rec.win||{}))if(window[k]===undefined)window[k]=ckMerge(undefined,rec.win[k],memo);
+  console.log('PS checkpoint '+id+' loaded in '+Math.round(performance.now()-t0)+' ms');return {locals:ckMerge({},rec.locals,memo)};}
 async function run(){S.patterned=false;
   q("spcGo").disabled=true;q("spcSave").disabled=true;saveSet();S.keep=null;S.keepHard=null;S.skinReg=-1;S.pipeRegs=null;S.stripes=null;S.below=null;S.belowP=null;S.lineF=null;S.shoulderF=null;S.strokes=null;
-  const detail=Math.max(0.1,+q("spcDetail").value||0.5), slots=Math.max(1,Math.min(16,+q("spcSlots").value||8));
+  const _res=window._spcResume||'';
+  if(!_res){
+  var detail=Math.max(0.1,+q("spcDetail").value||0.5), slots=Math.max(1,Math.min(16,+q("spcSlots").value||8));
   /* figure: box 2, or the model itself */
-  const active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
+  var active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
   if(!active.length)throw new Error("No pieces are ticked to color.");
   let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
@@ -9983,7 +10016,7 @@ async function run(){S.patterned=false;
       fig=best.f;figPts=best.pts;G=best.g;fine=null;log(`The whole figure is read at ×${best.k.toFixed(2)} of the pieces' size (torso fit ${best.err.toFixed(2)} mm).`);(window._spcDbg=window._spcDbg||{}).figScale=best.k;
       /* the colors were lined up with the figure at its first size: at a new size they are lined up again */
       if(!photoOnly&&isFinite(k0)&&Math.abs(best.k/k0-1)>0.01){await lineUp();G=C.grid(figPts.p,al.diag/80);}}}
-  const raws=[],tol=[],regM=[];let flags=[],lastErr=0;
+  var raws=[],tol=[],regM=[];var flags=[],lastErr=0;
   const errs=[];
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
     if(!active.includes(pi))continue;
@@ -10098,12 +10131,12 @@ async function run(){S.patterned=false;
   const act=new Uint8Array(S.nFaces);active.forEach(pi=>act.fill(1,S.offs[pi],S.offs[pi]+S.parts[pi].m.f.length/3));
   /* faces with no matching surface on the figure (cut faces, joints, hip tops, sockets) are hidden:
      they don't vote for colors and later take the color next to them */
-  const hid=new Uint8Array(S.nFaces);
+  var hid=new Uint8Array(S.nFaces);
   raws.forEach((r,pi)=>{if(!r)return;const o=S.offs[pi];for(let i=0;i<r.dist.length;i++)if(r.dist[i]>tol[pi])hid[o+i]=1;});
-  const W=Float32Array.from(S.area,(a,i)=>a*act[i]*(hid[i]?0:1));
+  var W=Float32Array.from(S.area,(a,i)=>a*act[i]*(hid[i]?0:1));
   /* 4. regions */
   logS("Finding color regions…");await tick();
-  const L=new Float32Array(S.nFaces*3);for(let i=0;i<S.nFaces;i++){const l=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);L[i*3]=l[0];L[i*3+1]=l[1];L[i*3+2]=l[2];}
+  var L=new Float32Array(S.nFaces*3);for(let i=0;i<S.nFaces;i++){const l=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);L[i*3]=l[0];L[i*3+1]=l[1];L[i*3+2]=l[2];}
   const cents=C.kmeans(L,W,16,C.RNG(5));
   /* a small distinct color (a face on a figure that is mostly suit) can lose its center to the noise of a big one. Faces
      far from every center that together cover a real area get a center of their own, up to three times over */
@@ -10112,11 +10145,11 @@ async function run(){S.patterned=false;
       if(fa<0.002*tot)break;let c=[0,0,0];for(const i of far){c[0]+=L[i*3]*S.area[i];c[1]+=L[i*3+1]*S.area[i];c[2]+=L[i*3+2]*S.area[i];}c=c.map(x=>x/fa);
       /* pull the center to the densest part of those faces, not their mean */for(let it=0;it<4;it++){let n=[0,0,0],na=0;for(const i of far){const d=(L[i*3]-c[0])**2+(L[i*3+1]-c[1])**2+(L[i*3+2]-c[2])**2;if(d<15*15){n[0]+=L[i*3]*S.area[i];n[1]+=L[i*3+1]*S.area[i];n[2]+=L[i*3+2]*S.area[i];na+=S.area[i];}}if(na<0.001*tot)break;c=n.map(x=>x/na);}
       cents.push(c);(window._spcDbg=window._spcDbg||{}).extraCenters=(window._spcDbg.extraCenters||[]).concat([[Math.round(fa),c.map(x=>Math.round(x))]]);}}
-  const lab=new Int32Array(S.nFaces);
+  var lab=new Int32Array(S.nFaces);
   for(let i=0;i<S.nFaces;i++){if(!act[i]){lab[i]=-1;continue;}let b=0,bd=Infinity;for(let c=0;c<cents.length;c++){const d=(L[i*3]-cents[c][0])**2+(L[i*3+1]-cents[c][1])**2+(L[i*3+2]-cents[c][2])**2;if(d<bd){bd=d;b=c;}}lab[i]=b;}
   if(window._spcSnap)window._spcSnap('kmeans',lab,x=>C.lab2rgb?null:null,hid,cents);
   /* merge regions that are the same color in practice */
-  const k=cents.length, rgbSum=cents.map(()=>[0,0,0,0]);
+  var k=cents.length, rgbSum=cents.map(()=>[0,0,0,0]);
   for(let i=0;i<S.nFaces;i++){if(lab[i]<0)continue;const s=rgbSum[lab[i]],a=S.area[i];s[0]+=S.raw[i*3]*a;s[1]+=S.raw[i*3+1]*a;s[2]+=S.raw[i*3+2]*a;s[3]+=a;}
   let regs=rgbSum.map((s,i)=>({rgb:s[3]?[s[0]/s[3],s[1]/s[3],s[2]/s[3]]:[0,0,0],area:s[3],alias:i}));
   for(;;){let best=null;const live=regs.filter(r=>r.area>0&&r.alias===regs.indexOf(r));
@@ -10166,10 +10199,10 @@ async function run(){S.patterned=false;
   if(!window._spcNoPrintMarks)try{notePrintMarks(active);}catch(e){console.warn(e);}
   /* where two pieces touch, nobody sees it; soles stand on the ground: both count as hidden */
   let fz0=Infinity,fz1=-Infinity;for(let i=2;i<figPts.p.length;i+=3){fz0=Math.min(fz0,figPts.p[i]);fz1=Math.max(fz1,figPts.p[i]);}
-  const gnd=markContacts(active,regM,hid,fz0,fz1);
+  var gnd=markContacts(active,regM,hid,fz0,fz1);
   if(!window._spcNoTuck){logS("Finding spots no one will see…");await tick();try{await tuckedAreas(active,regM,hid);}catch(e){console.warn(e);}}
   /* the photos say what each visible face really looks like */
-  let photo=null;
+  var photo=null;
   if(S.images.length&&!window._spcNoGuide){logS("Reading your photos…");await tick();
     try{photo=await photoGuide(S.images,fig,active,regM,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}}
   /* final colors: follow the photos (Meshy where no photo can see), with color edges on the sculpt's ridges and creases */
@@ -10190,6 +10223,11 @@ async function run(){S.patterned=false;
      gloves, belts and hidden faces, but a costume patch they repaint goes back to the seam cut at the end */
   if(S.patterned){S.quiltLab=S.label.slice();S.quiltSet=new Set();S.regions.forEach((r,x)=>{if(r.rgb){const l=C.lab(...r.rgb);if(Math.hypot(l[1],l[2])>20)S.quiltSet.add(x);}});}
   /* the finishing passes run one at a time with a breath between them, so the page keeps painting progress and a slow pass shows up by name in _spcDbg.post */
+  }
+  /* checkpoint A: the pieces placed, colored and solved, before the finishing passes (test harness only: a later run can resume here) */
+  if(_res==='A'){const r=await ckLoad('A');({hid,active,gnd,regM,photo,L,k,lab,W,slots,flags}=r.locals);}
+  else if(!_res&&window._spcCkptSave)await ckSave('A',{hid,active,gnd,regM,photo,L,k,lab,W,slots,flags});
+  if(_res!=='B'){
   const _post=((window._spcDbg=window._spcDbg||{}).post=[]);let _pt=performance.now(),_pk=0;const _PN=66;
   const stepT=async(tag)=>{if(window._spcSnap)window._spcSnap('step:'+tag,S.label,x=>S.regions[x]&&S.regions[x].rgb,hid);_post.push([tag,Math.round(performance.now()-_pt)]);_pk++;logS("Finishing the paint… ("+_pk+"/"+_PN+")",_pk/_PN);await tick();_pt=performance.now();};
   await stepT('groundFill active gnd');
@@ -10494,6 +10532,10 @@ async function run(){S.patterned=false;
      if(mx>0)for(let t=0;t<n;t++)if(isP(t)&&!keep[t]&&!(F.bl&&F.bl[t])){S.label[o+t]=B;nz++;}}}(window._spcDbg=window._spcDbg||{}).lastStripe=nz+' '+Object.keys(S.lineF).map(pi=>{const F=S.lineF[pi],o=S.offs[pi],n=F.ok.length;const P=rm?rm[F.P]:F.P;let r=0,ok=0,bl=0;for(let t=0;t<n;t++){if(S.label[o+t]!==P)continue;r++;if(F.ok[t])ok++;else if(F.bl&&F.bl[t])bl++;}return S.parts[pi].name.slice(-12)+':P'+P+'r'+r+'ok'+ok+'bl'+bl;}).join(' ');sumAreas();}
   /* the sculpted areas, ready for clicking */
   /* the sculpt rules own the limbs and torso: they read the sculpted bands, hems and feathers and paint them, using the photos only for which paint goes where */
+  }
+  /* checkpoint B: everything up to the sculpt rules */
+  if(_res==='B'){const r=await ckLoad('B');({hid,active,regM,photo,lab,k,slots,flags}=r.locals);}
+  else if(window._spcCkptSave)await ckSave('B',{hid,active,regM,photo,lab,k,slots,flags});
   if(!window._spcNoPrintMarks)try{restorePrintMarks(hid);}catch(e){console.warn(e);}
   if(!window._spcNoRules){try{S.roles=null;const rr=await sculptRules(active,regM,hid,photo);for(const r of rr)log('  '+r);}catch(e){console.warn(e);log('Sculpt rules failed: '+String(e&&e.message||e));}}
   if(!window._spcNoTwinLegs&&!S.patterned){try{twinLegs(active,hid);if(window._spcSnap)window._spcSnap('twinLegs',S.label,x=>S.regions[x].rgb,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).twinLegsErr=String(e&&e.stack||e);}}
