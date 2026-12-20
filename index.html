@@ -13272,11 +13272,38 @@ async function photoProject(files,fig,active,regM){
   const geos=active.map(pi=>pieceGeo(pi,regM));
   const viewOf=(axis,d)=>{if(axis==="y")return {V:views[d],h:(X,Y)=>X,dp:(X,Y)=>-Y*d,cs:(g,t)=>g.fn[t*3+1]*d};
     const V=figViewSide(fv,d);return {V,h:(X,Y)=>d*Y,dp:(X,Y)=>-d*X,cs:(g,t)=>g.fn[t*3]*d};};
+  /* with a colored model: each piece is slid over the photo to where the photo's colors best match the model's own on that
+     piece (its glove line, its outline against the background, the marks of a print). One fit for the whole figure leaves a
+     limb most of a millimetre off — the width of a mark — because a photographed toy never stands exactly as the model does */
+  const pfit=((window._spcDbg=window._spcDbg||{}).pieceFit=(window._spcDbg||{}).pieceFit||[]);
+  const fitShift=(g,o,ph,V,vw,s,pcx,fcx,py0)=>{const Hs=[],Zs=[],Ls=[],step=Math.max(1,Math.floor(g.n/4000));
+    for(let t=0;t<g.n;t+=step){const cs=vw.cs(g,t);if(cs<0.3)continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
+      if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue;const i=(o+t)*3;Hs.push(H);Zs.push(Z);Ls.push(C.lab(S.raw[i],S.raw[i+1],S.raw[i+2]));}
+    const N=Hs.length;if(N<200)return null;let ch=0,cz=0;for(let k=0;k<N;k++){ch+=Hs[k]/N;cz+=Zs[k]/N;}
+    /* slide, then a few degrees of turn and a few percent of size about the piece's middle (an arm hangs at its own angle) */
+    const score=(dh,dz,co,si,sc0)=>{let sc=0;for(let k=0;k<N;k++){const u=Hs[k]-ch,w=Zs[k]-cz,H2=ch+sc0*(co*u-si*w)+dh,Z2=cz+sc0*(si*u+co*w)+dz;
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H){sc-=0.5;continue;}const j=y*ph.W+x;if(!ph.fg[j]){sc-=0.5;continue;}
+        const l=Ls[k],d=Math.hypot(0.5*(ph.L[j*3]-l[0]),ph.L[j*3+1]-l[1],ph.L[j*3+2]-l[2]);sc+=1-Math.min(1,d/45);}return sc;};
+    const base=score(0,0,1,0,1);let best=base,bh=0,bz=0,bt=0,bs=1;const R=+(window._spcPieceFitR||2),st=0.25;
+    for(let dh=-R;dh<=R+1e-9;dh+=st)for(let dz=-R;dz<=R+1e-9;dz+=st){const sc=score(dh,dz,1,0,1)-0.01*N*Math.hypot(dh,dz)/R;if(sc>best){best=sc;bh=dh;bz=dz;}}
+    if(!window._spcNoPieceTurn)for(let pass=0;pass<2;pass++){
+      for(const th of [-8,-6,-4,-2,0,2,4,6,8])for(const sz of [0.94,0.96,0.98,1,1.02,1.04,1.06]){const a=th*Math.PI/180,co=Math.cos(a),si=Math.sin(a);
+        const sc=score(bh,bz,co,si,sz)-0.01*N*(Math.hypot(bh,bz)/R+Math.abs(th)/8+Math.abs(sz-1)/0.06);if(sc>best+1e-9){best=sc;bt=th;bs=sz;}}
+      {const a=bt*Math.PI/180,co=Math.cos(a),si=Math.sin(a);let b2=best,h2=bh,z2=bz;for(let dh=bh-0.5;dh<=bh+0.5+1e-9;dh+=st)for(let dz=bz-0.5;dz<=bz+0.5+1e-9;dz+=st){
+          const sc=score(dh,dz,co,si,bs)-0.01*N*(Math.hypot(dh,dz)/R+Math.abs(bt)/8+Math.abs(bs-1)/0.06);if(sc>b2+1e-9){b2=sc;h2=dh;z2=dz;}}best=b2;bh=h2;bz=z2;}}
+    if(best<base+0.02*N)return null;
+    /* a fit that ran to the end of its reach found no resting place: the photo's own color noise carried it there (a helmet's plain
+       white fits anywhere). The whole-figure fit stands */
+    if(Math.hypot(bh,bz)>R||Math.abs(bt)>=8){pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" at the end of its reach, left");return null;}
+    const a=bt*Math.PI/180;
+    pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
+    return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
-    for(const g of geos){const o=S.offs[g.pi];
+    for(const g of geos){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
-        const x=Math.round(pcx+(V.sx(H)-fcx)*s),y=Math.round(py0+(V.sy(Z)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
+        let H2=H,Z2=Z;if(ft){const u=H-ft.ch,w=Z-ft.cz;H2=ft.ch+ft.sc*(ft.co*u-ft.si*w)+ft.dh;Z2=ft.cz+ft.sc*(ft.si*u+ft.co*w)+ft.dz;}
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
         const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
@@ -14248,6 +14275,7 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
        torso face a photo sees squarely takes, of the main paints the torso wears, the one its photo color is nearest (a
        stray third paint there goes too); a fleck closed in by one paint (the glint inside a star) takes that paint.
        Photo-only runs are painted from the photos already. */
+    S.printZone=null;
     if(!window._spcNoPlatePhotos&&S.photoTrue&&S.photoSeen&&S.photoOnlyRun===false){try{
       const statP=statOf(S.photoTrue,S.photoSeen),pt=S.photoTrue,ps=S.photoSeen,pw=S.photoWt;
       /* (the head too: a helmet's ear discs and visor are plain in the side photos) */
@@ -14286,15 +14314,20 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         const printFig=!!fig;const body=jobs.filter(J=>/torso|chest|body|head|helmet/i.test(J.name));
         const readOf=k=>{let q=statP(f=>{for(const J2 of body)for(let t=0;t<J2.n;t++){const i=J2.o+t;if(S.label[i]===k&&(!pw||pw[i]>=0.5))f(i);}});
           if(!q||!(q.a>=5))q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});return q&&q.a>=5?q:null;};
-        for(const J of jobs){const pp=S.printPairs.get(J.pi);if(!pp)continue;const [W,B,W0]=pp,o=J.o,n=J.n,nb=S.nb[J.pi];if(!printFig||pp[0]+'|'+pp[1]!==fig.k)continue;const inP0=l=>l===W||l===B||l===W0;let n2=0;
+        for(const J of jobs){const pp=S.printPairs.get(J.pi);if(!pp)continue;const [W,B,W0]=pp,o=J.o,n=J.n,nb=S.nb[J.pi];if(!printFig||pp[0]+'|'+pp[1]!==fig.k)continue;/* the print's paints: the mark paint, the field paint, and any paint that is only a shade of one or a blur of the two (the
+             model's soft texture leaves several; they are merged later, and a face wearing one is print all the same) */
+          const PS=new Set([W,B,W0]);{const lb=S.regions.map(r=>C.lab(...r.rgb)),d=[0,1,2].map(j=>lb[W][j]-lb[B][j]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
+            for(let X=0;X<S.regions.length;X++){if(PS.has(X))continue;if(C.dE(lb[X],lb[B])<15||C.dE(lb[X],lb[W])<15){PS.add(X);continue;}if(dd<400)continue;
+              const t=[0,1,2].reduce((q,j)=>q+(lb[X][j]-lb[B][j])*d[j],0)/dd;if(t>0.05&&t<0.95&&Math.hypot(...[0,1,2].map(j=>lb[X][j]-lb[B][j]-t*d[j]))<=12)PS.add(X);}}
+          const inP0=l=>PS.has(l);let n2=0;
           /* the print is the field that carries marks: a stretch of the field paint with no mark on it (a boot stripe, a band) is
              not print, and a glint on it is not a mark */
           const zone=new Uint8Array(n);{const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!inP0(S.label[o+s0]))continue;const q=[s0];seen[s0]=1;let aw=0;
               for(let h=0;h<q.length;h++){const t=q[h];if(S.label[o+t]!==B&&!hid[o+t])aw+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&inP0(S.label[o+u])){seen[u]=1;q.push(u);}}}
               if(aw>=1)for(const t of q)zone[t]=1;}}
-          const inP=(l,t)=>zone[t]&&inP0(l);
+          const inP=(l,t)=>zone[t]&&inP0(l);S.printZone=S.printZone||new Uint8Array(S.nFaces);for(let t=0;t<n;t++)if(zone[t])S.printZone[o+t]=1;
           if(!/torso|chest|body|head|helmet/i.test(J.name)){const qW=readOf(W),qB=readOf(B);
-            if(qW&&qB&&gap(qW,qB)){for(let t=0;t<n;t++){const i=o+t;if(hid[i]||!ps[i]||(pw&&pw[i]<0.5)||!inP(S.label[i],t))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);
+            if(qW&&qB&&gap(qW,qB)){for(let t=0;t<n;t++){const i=o+t;if(hid[i]||!ps[i]||(pw&&pw[i]<(window._spcPrintPw||0.25))||!inP(S.label[i],t))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);
                 const dW=Math.hypot(0.5*(l[0]-qW.lab[0]),l[1]-qW.lab[1],l[2]-qW.lab[2]),dB=Math.hypot(0.5*(l[0]-qB.lab[0]),l[1]-qB.lab[1],l[2]-qB.lab[2]),b=dW<dB?W:B;if(S.label[i]!==b){S.label[i]=b;if(S.keep)S.keep[i]=0;n2++;}}}
             else rt.push(['print','photos cannot tell its paints apart',J.name]);}
           /* and every mark is one clean shape: gaps and spurs finer than the nozzle can lay are closed and cut, flecks dropped */
@@ -14302,11 +14335,12 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             /* (the marks only: a broad field of the mark paint — a scarf, a belt, a chest plate — keeps its own edge) */
             {const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!m[s0])continue;const q=[s0];seen[s0]=1;let a=0;for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&m[u]&&!seen[u]){seen[u]=1;q.push(u);}}}
                 if(a>60)for(const t of q){m[t]=0;vis[t]=0;}}}
-            const sm=RULES.smooth(g,nb,m,vis,0.25,0.2);
+            /* (a mark's stroke is half a millimetre wide and its neighbour as near: only what is finer than a nozzle line goes) */
+            const sm=RULES.smooth(g,nb,m,vis,window._spcPrintRc||0.12,window._spcPrintRo||0.1);
             const drop=(val,minA)=>{const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!vis[s0]||sm[s0]!==val)continue;const q=[s0];seen[s0]=1;let a=0,open=false;
                 for(let h=0;h<q.length;h++){const t=q[h];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(!vis[u]){open=true;continue;}if(sm[u]===val&&!seen[u]){seen[u]=1;q.push(u);}}}
                 if(a<minA&&!open)for(const t of q)sm[t]=1-val;}};
-            drop(1,1.5);drop(0,1.5);
+            drop(1,window._spcPrintMin||0.6);drop(0,window._spcPrintMin||0.6);
             for(let t=0;t<n;t++){if(!vis[t])continue;const b=sm[t]?W:B;if(S.label[o+t]!==b){S.label[o+t]=b;if(S.keep)S.keep[o+t]=0;n3++;}}}
           rt.push(['print','painted from the photos and cleaned',J.name,n2,n3]);}}
       /* a leg's stripes and bands have clean edges: against the leg's main paint, a bite or a spur finer than the nozzle
@@ -14360,10 +14394,28 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
               if(a<1||a>60||!bl)continue;let X=-1,bv=0;for(const [mm,v] of bord)if(v>bv){bv=v;X=mm;}if(X===H||bv<0.9*bl)continue;
               let best=-1,bd=Infinity;for(let Z=0;Z<S.regions.length;Z++){if(Z===K||Z===H||arF[Z]<0.05*totF)continue;const z=C.lab(...S.regions[Z].rgb),d=Math.hypot(m[0]/a-z[0],m[1]/a-z[1],m[2]/a-z[2]);if(d<bd){bd=d;best=Z;}}
               if(best>=0){for(const t of q){S.label[o+t]=best;if(S.keep)S.keep[o+t]=0;nE++;}rt.push(['head','island of skin paint',+a.toFixed(1),X,best]);}}}
+          /* a raised shape on the cap that the photos show in another of the figure's main paints (an emblem): where the cap's
+             faces read as that paint and most of the patch stands proud of the surface, it is that paint. A glint reads
+             white too, but lies on the smooth cap */
+          {const h7=RULES.localHeight(g,A,o,0.7);for(const [X,aX] of arH){if(X===K||X===H||aX<0.1*totH)continue;const qX=readP(X);if(!qX)continue;
+              const cand=[];for(let Z=0;Z<S.regions.length;Z++){if(Z===X||Z===K||Z===H||arF[Z]<0.05*totF)continue;const qZ=readP(Z);if(qZ&&gap(qZ,qX))cand.push([Z,qZ]);}if(!cand.length)continue;
+              const to=new Int32Array(n).fill(-1);for(let t=0;t<n;t++){const i=o+t;if(!vis[t]||S.label[i]!==X||!ps[i]||(pw&&pw[i]<0.4))continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);
+                let b=-1,bd=Math.hypot(0.5*(l[0]-qX.lab[0]),l[1]-qX.lab[1],l[2]-qX.lab[2]);for(const [Z,qZ] of cand){const d=Math.hypot(0.5*(l[0]-qZ.lab[0]),l[1]-qZ.lab[1],l[2]-qZ.lab[2]);if(d<bd){bd=d;b=Z;}}to[t]=b;}
+              const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||to[s0]<0)continue;const Z=to[s0],q=[s0];seen[s0]=1;let a=0,up=0;
+                for(let h2=0;h2<q.length;h2++){const t=q[h2];a+=A[o+t];if(h7[t]>(window._spcEmbH||0.03))up+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&to[u]===Z){seen[u]=1;q.push(u);}}}
+                if(a<2)continue;rt.push(['head','photo shows another paint on the cap',+a.toFixed(1),+(up/a).toFixed(2),X,Z]);
+                if(a>80)continue;if(up>=(window._spcEmbUp||0.5)*a){for(const t of q){S.label[o+t]=Z;if(S.keep)S.keep[o+t]=0;nE++;}continue;}
+                /* the photo sits a little off the sculpt: a raised shape of the cap within 2 mm of the patch, and of its size, is what the photo saw */
+                const rs=new Uint8Array(n),mp=J.masks.piping,mq=J.masks.patches;for(let t=0;t<n;t++)rs[t]=vis[t]&&S.label[o+t]===X&&(((mp&&mp[t])||(mq&&mq[t]))||h7[t]>0.05)?1:0;
+                const [lr,arr]=RULES.comps(g,nb,A,o,rs),dn=RULES.geo(g,nb,Uint8Array.from({length:n},(_,t)=>seen[t]&&to[t]===Z&&q.includes(t)?1:0),2);let bk=-1,bdist=Infinity;
+                for(let t=0;t<n;t++){const k=lr[t];if(k<0||!(dn[t]<=2)||arr[k]<0.5*a||arr[k]>6*a)continue;if(dn[t]<bdist){bdist=dn[t];bk=k;}}
+                rt.push(['head','raised shape near it',bk,bk>=0?+arr[bk].toFixed(1):0,+bdist.toFixed(2)]);
+                if(bk>=0)for(let t=0;t<n;t++)if(lr[t]===bk){S.label[o+t]=Z;if(S.keep)S.keep[o+t]=0;nE++;}}}}
           /* hair by its texture */
           let nH=0;if(H>=0&&K>=0){const [lab,ar]=RULES.comps(g,nb,A,o,tex);const aH=new Float64Array(ar.length),aK=new Float64Array(ar.length);
             for(let t=0;t<n;t++){const k=lab[t];if(k<0||!vis[t])continue;const l=S.label[o+t];if(l===H)aH[k]+=A[o+t];else if(l===K)aK[k]+=A[o+t];}
-            for(let t=0;t<n;t++){const k=lab[t];if(k<0||ar[k]<3)continue;if(S.label[o+t]===K&&aH[k]>=0.3*(aH[k]+aK[k])){S.label[o+t]=H;if(S.keep)S.keep[o+t]=0;nH++;}}
+            for(let t=0;t<n;t++){const k=lab[t];if(k<0||ar[k]<3)continue;/* (a broad textured stretch is a beard on little evidence; a small one — an eye socket under a brow — needs to be hair mostly) */
+              if(S.label[o+t]===K&&aH[k]>=(ar[k]>=10?0.15:0.5)*(aH[k]+aK[k])){S.label[o+t]=H;if(S.keep)S.keep[o+t]=0;nH++;}}
             const vHK=new Uint8Array(n),m=new Uint8Array(n);for(let t=0;t<n;t++){const l=S.label[o+t];if(l===H||l===K){vHK[t]=1;if(l===H)m[t]=1;}}
             const sm=RULES.smooth(g,nb,m,vHK,0.2,0.15);
             {const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!vHK[s0]||!sm[s0])continue;const q=[s0];seen[s0]=1;let a=0;for(let h2=0;h2<q.length;h2++){const t=q[h2];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&vHK[u]&&sm[u]&&!seen[u]){seen[u]=1;q.push(u);}}}if(a<1.5)for(const t of q)sm[t]=0;}}
@@ -14377,7 +14429,8 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       const groups=name==='caps and chest piece'&&armF.length&&restF.length&&!window._spcNoCapSplit?[restF,armF]:[r.faces];let prev0=null;
       for(const F_ of groups){
       const skip=new Set();if(name==='caps and chest piece')for(const en of ['emblem field','emblem']){const e=roles.get(en);if(e)for(const [o,mask] of e.faces)for(let t=0;t<mask.length;t++)if(mask[t])skip.add(o+t);}
-      const each=f=>{for(const [o,mask] of F_)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t))f(o+t);};
+      /* (a print's field is not a cap or a plate to be given one paint: its marks were just read from the photos) */
+      const pz=S.printZone;const each=f=>{for(const [o,mask] of F_)for(let t=0;t<mask.length;t++)if(mask[t]&&!skip.has(o+t)&&!(pz&&pz[o+t]))f(o+t);};
       const st=stat(each);if(!st||st.a<minA){rt.push([name,'unseen']);continue;}
       const cnt=new Map();each(i=>{const l=S.label[i];if(l>=0&&!hid[i])cnt.set(l,(cnt.get(l)||0)+A[i]);});let cur=-1,cv=0,ct=0;for(const [k,v] of cnt){ct+=v;if(v>cv){cv=v;cur=k;}}
       if(cur<0)continue;inRole.fill(0);each(i=>{inRole[i]=1;});regStat.clear();

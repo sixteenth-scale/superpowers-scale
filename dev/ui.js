@@ -3585,11 +3585,38 @@ async function photoProject(files,fig,active,regM){
   const geos=active.map(pi=>pieceGeo(pi,regM));
   const viewOf=(axis,d)=>{if(axis==="y")return {V:views[d],h:(X,Y)=>X,dp:(X,Y)=>-Y*d,cs:(g,t)=>g.fn[t*3+1]*d};
     const V=figViewSide(fv,d);return {V,h:(X,Y)=>d*Y,dp:(X,Y)=>-d*X,cs:(g,t)=>g.fn[t*3]*d};};
+  /* with a colored model: each piece is slid over the photo to where the photo's colors best match the model's own on that
+     piece (its glove line, its outline against the background, the marks of a print). One fit for the whole figure leaves a
+     limb most of a millimetre off — the width of a mark — because a photographed toy never stands exactly as the model does */
+  const pfit=((window._spcDbg=window._spcDbg||{}).pieceFit=(window._spcDbg||{}).pieceFit||[]);
+  const fitShift=(g,o,ph,V,vw,s,pcx,fcx,py0)=>{const Hs=[],Zs=[],Ls=[],step=Math.max(1,Math.floor(g.n/4000));
+    for(let t=0;t<g.n;t+=step){const cs=vw.cs(g,t);if(cs<0.3)continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
+      if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue;const i=(o+t)*3;Hs.push(H);Zs.push(Z);Ls.push(C.lab(S.raw[i],S.raw[i+1],S.raw[i+2]));}
+    const N=Hs.length;if(N<200)return null;let ch=0,cz=0;for(let k=0;k<N;k++){ch+=Hs[k]/N;cz+=Zs[k]/N;}
+    /* slide, then a few degrees of turn and a few percent of size about the piece's middle (an arm hangs at its own angle) */
+    const score=(dh,dz,co,si,sc0)=>{let sc=0;for(let k=0;k<N;k++){const u=Hs[k]-ch,w=Zs[k]-cz,H2=ch+sc0*(co*u-si*w)+dh,Z2=cz+sc0*(si*u+co*w)+dz;
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H){sc-=0.5;continue;}const j=y*ph.W+x;if(!ph.fg[j]){sc-=0.5;continue;}
+        const l=Ls[k],d=Math.hypot(0.5*(ph.L[j*3]-l[0]),ph.L[j*3+1]-l[1],ph.L[j*3+2]-l[2]);sc+=1-Math.min(1,d/45);}return sc;};
+    const base=score(0,0,1,0,1);let best=base,bh=0,bz=0,bt=0,bs=1;const R=+(window._spcPieceFitR||2),st=0.25;
+    for(let dh=-R;dh<=R+1e-9;dh+=st)for(let dz=-R;dz<=R+1e-9;dz+=st){const sc=score(dh,dz,1,0,1)-0.01*N*Math.hypot(dh,dz)/R;if(sc>best){best=sc;bh=dh;bz=dz;}}
+    if(!window._spcNoPieceTurn)for(let pass=0;pass<2;pass++){
+      for(const th of [-8,-6,-4,-2,0,2,4,6,8])for(const sz of [0.94,0.96,0.98,1,1.02,1.04,1.06]){const a=th*Math.PI/180,co=Math.cos(a),si=Math.sin(a);
+        const sc=score(bh,bz,co,si,sz)-0.01*N*(Math.hypot(bh,bz)/R+Math.abs(th)/8+Math.abs(sz-1)/0.06);if(sc>best+1e-9){best=sc;bt=th;bs=sz;}}
+      {const a=bt*Math.PI/180,co=Math.cos(a),si=Math.sin(a);let b2=best,h2=bh,z2=bz;for(let dh=bh-0.5;dh<=bh+0.5+1e-9;dh+=st)for(let dz=bz-0.5;dz<=bz+0.5+1e-9;dz+=st){
+          const sc=score(dh,dz,co,si,bs)-0.01*N*(Math.hypot(dh,dz)/R+Math.abs(bt)/8+Math.abs(bs-1)/0.06);if(sc>b2+1e-9){b2=sc;h2=dh;z2=dz;}}best=b2;bh=h2;bz=z2;}}
+    if(best<base+0.02*N)return null;
+    /* a fit that ran to the end of its reach found no resting place: the photo's own color noise carried it there (a helmet's plain
+       white fits anywhere). The whole-figure fit stands */
+    if(Math.hypot(bh,bz)>R||Math.abs(bt)>=8){pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" at the end of its reach, left");return null;}
+    const a=bt*Math.PI/180;
+    pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
+    return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
-    for(const g of geos){const o=S.offs[g.pi];
+    for(const g of geos){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
-        const x=Math.round(pcx+(V.sx(H)-fcx)*s),y=Math.round(py0+(V.sy(Z)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
+        let H2=H,Z2=Z;if(ft){const u=H-ft.ch,w=Z-ft.cz;H2=ft.ch+ft.sc*(ft.co*u-ft.si*w)+ft.dh;Z2=ft.cz+ft.sc*(ft.si*u+ft.co*w)+ft.dz;}
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
         const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
