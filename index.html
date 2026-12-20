@@ -14309,6 +14309,66 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             drop(1,1.5);drop(0,1.5);
             for(let t=0;t<n;t++){if(!vis[t])continue;const b=sm[t]?W:B;if(S.label[o+t]!==b){S.label[o+t]=b;if(S.keep)S.keep[o+t]=0;n3++;}}}
           rt.push(['print','painted from the photos and cleaned',J.name,n2,n3]);}}
+      /* a leg's stripes and bands have clean edges: against the leg's main paint, a bite or a spur finer than the nozzle
+         lays is closed or cut (a print's marks are left to the print rule) */
+      if(!window._spcNoLegTidy)for(const J of jobs){if(!/leg|calf|thigh|shin/i.test(J.name)||/pin|peg/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi],pp=S.printPairs&&S.printPairs.get(J.pi);
+        const ar=new Map();for(let t=0;t<n;t++){const i=o+t;if(hid[i])continue;const l=S.label[i];if(l>=0)ar.set(l,(ar.get(l)||0)+A[i]);}
+        let M=-1,mv=0;for(const [l,a] of ar)if(a>mv){mv=a;M=l;}if(M<0)continue;let g=null,nT=0;
+        for(const [P,a] of [...ar].sort((x,y)=>x[1]-y[1])){if(P===M||a<3||(pp&&(P===pp[0]||P===pp[2])))continue;g=g||pieceGeo(J.pi,null);
+          const vis=new Uint8Array(n),m=new Uint8Array(n);for(let t=0;t<n;t++){const l=S.label[o+t];if(l===P||l===M){vis[t]=1;if(l===P)m[t]=1;}}
+          const sm=RULES.smooth(g,nb,m,vis,0.3,0.2);for(let t=0;t<n;t++){if(!vis[t])continue;const b=sm[t]?P:M;if(S.label[o+t]!==b){S.label[o+t]=b;if(S.keep)S.keep[o+t]=0;nT++;}}}
+        if(nT)rt.push(['legs','stripe edges cleaned',J.name,nT]);}
+      /* the head, finished by its sculpt (a colored model with photos): a model's texture is too soft for a head's small parts.
+         - a raised shape on the cap or helmet (an emblem) is one paint: the main paint its photo color reads nearest;
+         - hair is the strand-textured relief: a textured stretch that is hair in good part is hair all through (a beard's
+           stubble along the jaw), slivers of hair paint on smooth skin go, and the hair's edge is drawn clean. */
+      if(!window._spcNoHeadFinish){const arF=S.regions.map(()=>0);let totF=0;for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l>=0&&!hid[i]){arF[l]+=A[i];totF+=A[i];}}
+        const body=jobs.filter(J=>/torso|chest|body|head|helmet/i.test(J.name));const rd=new Map();
+        const readP=k=>{if(rd.has(k))return rd.get(k);let q=statP(f=>{for(const J2 of body)for(let t=0;t<J2.n;t++){const i=J2.o+t;if(S.label[i]===k&&(!pw||pw[i]>=0.5))f(i);}});
+          if(!q||!(q.a>=5))q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});q=q&&q.a>=5?q:null;rd.set(k,q);return q;};
+        for(const J of jobs){if(!/head|helmet/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi],g=pieceGeo(J.pi,null),vis=new Uint8Array(n);for(let t=0;t<n;t++)vis[t]=hid[o+t]?0:1;
+          /* strand texture: fine relief, dense — many small ridges and grooves side by side. A face's features are relief too, but broad */
+          const tR=window._spcTexR||0.35,tH=window._spcTexH||0.015,tD=window._spcTexD||0.6,tF=window._spcTexF||0.2;
+          const hh=RULES.localHeight(g,A,o,tR),relP=new Uint8Array(n),relN=new Uint8Array(n);for(let t=0;t<n;t++){relP[t]=vis[t]&&hh[t]>tH?1:0;relN[t]=vis[t]&&hh[t]<-tH?1:0;}
+          /* (ridges and grooves both, side by side: a nose is a ridge, a mouth a groove, strands are both within half a millimetre) */
+          const frP=RULES.density(g,A,o,relP,vis,tD),frN=RULES.density(g,A,o,relN,vis,tD);let tex=new Uint8Array(n);for(let t=0;t<n;t++)tex[t]=vis[t]&&Math.min(frP[t],frN[t])>tF?1:0;tex=RULES.smooth(g,nb,tex,vis,0.3,0.3);
+          if(window._spcTexDebug){let a1=0,a0=0;for(let t=0;t<n;t++){if(!vis[t])continue;if(tex[t])a1+=A[o+t];else a0+=A[o+t];}rt.push(['head','texture',+a1.toFixed(0),+a0.toFixed(0)]);const two=[...new Map([...Array(S.regions.length).keys()].map(k=>[k,0])).keys()];
+            const big=S.regions.map((r,i)=>i).sort((x,y)=>arF[y]-arF[x]);for(let t=0;t<n;t++)if(vis[t])S.label[o+t]=tex[t]?big[2]:big[0];continue;}
+          const arH=new Map(),arT=new Map();let totH=0;for(let t=0;t<n;t++){if(!vis[t])continue;const l=S.label[o+t];if(l<0)continue;arH.set(l,(arH.get(l)||0)+A[o+t]);totH+=A[o+t];if(tex[t])arT.set(l,(arT.get(l)||0)+A[o+t]);}
+          /* hair: the paint that lies most on the texture; skin: the largest smooth paint of a skin color (a warm hue, not vivid) */
+          let K=-1,ka=0;for(const [l,a] of arH){if(a<0.05*totH)continue;const c=C.lab(...S.regions[l].rgb),ch=Math.hypot(c[1],c[2]),hue=Math.atan2(c[2],c[1])*180/Math.PI;if(ch>=8&&ch<=45&&hue>=15&&hue<=85&&c[0]>=25&&a>ka){ka=a;K=l;}}
+          let H=-1,hf=0;for(const [l,a] of arH){if(l===K||a<0.02*totH)continue;const f=(arT.get(l)||0)/a;if(f>hf){hf=f;H=l;}}if(hf<0.15)H=-1;
+          /* raised shapes */
+          let nE=0;{const rs=new Uint8Array(n),mp=J.masks.piping,mq=J.masks.patches;for(let t=0;t<n;t++)rs[t]=vis[t]&&((mp&&mp[t])||(mq&&mq[t]))?1:0;const [lab,ar]=RULES.comps(g,nb,A,o,rs);
+            for(let k=0;k<ar.length;k++){if(ar[k]<3||ar[k]>60)continue;const fs=[],bord=new Map();let bl=0;for(let t=0;t<n;t++){if(lab[t]!==k)continue;fs.push(t);for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||lab[u]===k)continue;const M=S.label[o+u];if(M>=0){bord.set(M,(bord.get(M)||0)+1);bl++;}}}
+              let X=-1,bv=0;for(const [m,v] of bord)if(m!==K&&m!==H&&v>bv){bv=v;X=m;}if(X<0||bv<0.3*bl)continue;
+              const q=statP(f=>{for(const t of fs)f(o+t);}),qX=readP(X);if(!q||!(q.a>=1)||!qX)continue;
+              let best=X,bd=Math.hypot(0.5*(q.lab[0]-qX.lab[0]),q.lab[1]-qX.lab[1],q.lab[2]-qX.lab[2]);
+              for(let Z=0;Z<S.regions.length;Z++){if(Z===X||arF[Z]<0.05*totF)continue;const qZ=readP(Z);if(!qZ||!gap(qZ,qX))continue;const d=Math.hypot(0.5*(q.lab[0]-qZ.lab[0]),q.lab[1]-qZ.lab[1],q.lab[2]-qZ.lab[2]);if(d<bd){bd=d;best=Z;}}
+              for(const t of fs)if(S.label[o+t]!==best){S.label[o+t]=best;if(S.keep)S.keep[o+t]=0;nE++;}
+              rt.push(['head','raised shape',+ar[k].toFixed(1),X,best,q.lab.map(x=>Math.round(x)).join('/')]);
+              /* and a blot of skin or hair paint left around it on the cap goes back to the cap's paint */
+              {const near=RULES.geo(g,nb,Uint8Array.from({length:n},(_,t)=>lab[t]===k?1:0),1.5),seen=new Uint8Array(n);
+                for(const s0 of fs)for(let e=0;e<3;e++){const u0=nb[s0*3+e];if(u0<0||seen[u0]||lab[u0]===k)continue;const P=S.label[o+u0];if(P!==K&&P!==H)continue;const qq=[u0];seen[u0]=1;let a=0,far=false;
+                  for(let h2=0;h2<qq.length;h2++){const t=qq[h2];a+=A[o+t];if(!(near[t]<=1.5))far=true;for(let e2=0;e2<3;e2++){const u=nb[t*3+e2];if(u>=0&&!seen[u]&&lab[u]!==k&&S.label[o+u]===P){seen[u]=1;qq.push(u);}}}
+                  if(!far&&a<30)for(const t of qq){S.label[o+t]=X;nE++;}}}}}
+          /* skin paint closed in by the cap's paint is not skin (a pale emblem the palette had no better paint for when it
+             was colored): it takes the main paint nearest the model's own color there */
+          if(K>=0){const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!vis[s0]||S.label[o+s0]!==K)continue;const q=[s0];seen[s0]=1;let a=0,bl=0;const bord=new Map(),m=[0,0,0];
+              for(let h2=0;h2<q.length;h2++){const t=q[h2],i=o+t;a+=A[i];const l=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);for(let j=0;j<3;j++)m[j]+=l[j]*A[i];
+                for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===K){if(!seen[u]){seen[u]=1;q.push(u);}}else if(M>=0){bord.set(M,(bord.get(M)||0)+1);bl++;}}}
+              if(a<1||a>60||!bl)continue;let X=-1,bv=0;for(const [mm,v] of bord)if(v>bv){bv=v;X=mm;}if(X===H||bv<0.9*bl)continue;
+              let best=-1,bd=Infinity;for(let Z=0;Z<S.regions.length;Z++){if(Z===K||Z===H||arF[Z]<0.05*totF)continue;const z=C.lab(...S.regions[Z].rgb),d=Math.hypot(m[0]/a-z[0],m[1]/a-z[1],m[2]/a-z[2]);if(d<bd){bd=d;best=Z;}}
+              if(best>=0){for(const t of q){S.label[o+t]=best;if(S.keep)S.keep[o+t]=0;nE++;}rt.push(['head','island of skin paint',+a.toFixed(1),X,best]);}}}
+          /* hair by its texture */
+          let nH=0;if(H>=0&&K>=0){const [lab,ar]=RULES.comps(g,nb,A,o,tex);const aH=new Float64Array(ar.length),aK=new Float64Array(ar.length);
+            for(let t=0;t<n;t++){const k=lab[t];if(k<0||!vis[t])continue;const l=S.label[o+t];if(l===H)aH[k]+=A[o+t];else if(l===K)aK[k]+=A[o+t];}
+            for(let t=0;t<n;t++){const k=lab[t];if(k<0||ar[k]<3)continue;if(S.label[o+t]===K&&aH[k]>=0.3*(aH[k]+aK[k])){S.label[o+t]=H;if(S.keep)S.keep[o+t]=0;nH++;}}
+            const vHK=new Uint8Array(n),m=new Uint8Array(n);for(let t=0;t<n;t++){const l=S.label[o+t];if(l===H||l===K){vHK[t]=1;if(l===H)m[t]=1;}}
+            const sm=RULES.smooth(g,nb,m,vHK,0.2,0.15);
+            {const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!vHK[s0]||!sm[s0])continue;const q=[s0];seen[s0]=1;let a=0;for(let h2=0;h2<q.length;h2++){const t=q[h2];a+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&vHK[u]&&sm[u]&&!seen[u]){seen[u]=1;q.push(u);}}}if(a<1.5)for(const t of q)sm[t]=0;}}
+            for(let t=0;t<n;t++){if(!vHK[t])continue;const b=sm[t]?H:K;if(S.label[o+t]!==b){S.label[o+t]=b;if(S.keep)S.keep[o+t]=0;nH++;}}}
+          rt.push(['head','finished by its sculpt',J.name,H,K,+hf.toFixed(2),nE,nH]);}}
     }catch(e){console.warn('platePhotos',e);(dbg.platePhotosErr=String(e&&e.stack||e));}}
     if(!window._spcNoBodyRoles)for(const [name,minA] of [['caps and chest piece',10],['belt',5],['emblem field',2],['emblem',2]]){const r=roles.get(name);if(!r)continue;
       /* shoulder caps on the arms and the chest piece on the torso are judged apart: red pads beside a white chest plate
