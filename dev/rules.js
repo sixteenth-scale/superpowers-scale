@@ -332,9 +332,19 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
       /* (the head too: a helmet's ear discs and visor are plain in the side photos) */
       for(const J of jobs){if(!/torso|chest|body|head|helmet/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi];const dm=new Uint8Array(n);
         const sh=new Map();let tot=0;for(let t=0;t<n;t++){const i=o+t;if(hid[i]||!ps[i]||(pw&&pw[i]<0.5))continue;dm[t]=1;const l=S.label[i];if(l<0)continue;sh.set(l,(sh.get(l)||0)+A[i]);tot+=A[i];}
-        const K=[...sh].filter(([k,a])=>a>=0.02*tot).sort((x,y)=>y[1]-x[1]).map(([k])=>k);if(K.length<2)continue;
-        const Q=new Map();for(const k of K){const q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
-        const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2)continue;
+        const K=[...sh].filter(([k,a])=>a>=0.02*tot).sort((x,y)=>y[1]-x[1]).map(([k])=>k);if(K.length<2){rt.push(['torso and head','one paint in view',J.name,[...sh].map(([k,x])=>k+':'+Math.round(x)).join(' ')]);continue;}
+        /* how each paint reads in the photos: from this piece's own squarely seen faces when it wears enough of the paint there
+           (a white read over the whole figure is dragged toward blue by every misplaced fleck on the limbs), else from the whole figure */
+        const Q=new Map();for(const k of K){let q=statP(f=>{for(let t=0;t<n;t++)if(dm[t]&&S.label[o+t]===k)f(o+t);});
+          if(!q||!(q.a>=5))q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
+        const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2){rt.push(['torso and head','photos cannot tell its paints apart',J.name,K.map(k=>k+':'+(Q.has(k)?Q.get(k).lab.map(x=>Math.round(x)).join('/')+' a'+Math.round(Q.get(k).a):'unseen')).join(' ')]);continue;}
+        /* a paint the piece wears that the photos cannot tell from the others (hair beside skin) would be painted out:
+           unless it is only the blur between two of them, the piece is left as the model colored it */
+        {const LBk=k=>C.lab(...S.regions[k].rgb);let lost=false;for(const k of K){if(KK.includes(k))continue;const x=LBk(k);let mix=false;
+            for(let a=0;a<KK.length&&!mix;a++)for(let b=a+1;b<KK.length&&!mix;b++){const y=LBk(KK[a]),z=LBk(KK[b]),d=[0,1,2].map(q=>z[q]-y[q]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;
+              const t=[0,1,2].reduce((q,j)=>q+(x[j]-y[j])*d[j],0)/dd;if(t<0.05||t>0.95)continue;if(Math.hypot(...[0,1,2].map(j=>x[j]-y[j]-t*d[j]))<=12)mix=true;}
+            if(!mix)lost=true;}
+          if(lost){rt.push(['torso and head','left as the model colored it: a paint the photos cannot tell apart',J.name]);continue;}}
         let n2=0;for(let t=0;t<n;t++){const i=o+t;if(!dm[t])continue;const l=C.lab(pt[i*3],pt[i*3+1],pt[i*3+2]);let b=-1,bd=Infinity;
           /* (lightness at half weight: a shadow under a ledge is dark, not red) */
           for(const k of KK){const q=Q.get(k).lab,d=Math.hypot(0.5*(l[0]-q[0]),l[1]-q[1],l[2]-q[2]);if(d<bd){bd=d;b=k;}}if(b>=0&&S.label[i]!==b){S.label[i]=b;if(S.keep)S.keep[i]=0;n2++;}}
