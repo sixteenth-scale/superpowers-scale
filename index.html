@@ -10584,15 +10584,17 @@ function photoOverride(active){
   const wdE=(a,b)=>Math.sqrt(0.25*(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2);
   let changed=0;
   for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi],A=S.area;
+    /* (only a head's own colored paint stands like this: its hair. A dark fleck is a shadow, and on the body a speck is a speck) */
+    const isHead=/head/i.test(p.name),stands=x=>isHead&&!!RL[x]&&Math.hypot(RL[x][1],RL[x][2])>=15;
     const comp=new Int32Array(n).fill(-1);let nc=0;
     for(let s0=0;s0<n;s0++){if(comp[s0]>=0||S.label[o+s0]<0)continue;const L=S.label[o+s0],st=[s0];comp[s0]=nc;
       while(st.length){const t=st.pop();for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&comp[u]<0&&S.label[o+u]===L){comp[u]=nc;st.push(u);}}}nc++;}
     const ca=new Float64Array(nc),cov=new Float64Array(nc),votes=Array.from({length:nc},()=>new Map()),lbl=new Int32Array(nc).fill(-1);
     for(let t=0;t<n;t++){const c=comp[t];if(c<0)continue;ca[c]+=A[o+t];lbl[c]=S.label[o+t];const i=(o+t)*3;if(pr[i]<0)continue;
-      const l=C.lab(pr[i],pr[i+1],pr[i+2]);let b=-1,bd=25;for(let x=0;x<RL.length;x++){if(!RL[x]||((S.regions[x].area||0)<0.03*tot&&x!==S.label[o+t]))continue;const d=wdE(l,RL[x]);if(d<bd){bd=d;b=x;}} /* main paints only: a shade or a speck never wins a vote. The patch's own paint always stands: hair is a small paint, and with it left out every hair face voted for the skin */
+      const l=C.lab(pr[i],pr[i+1],pr[i+2]);let b=-1,bd=25;for(let x=0;x<RL.length;x++){if(!RL[x]||((S.regions[x].area||0)<0.03*tot&&!(x===S.label[o+t]&&stands(x))))continue;const d=wdE(l,RL[x]);if(d<bd){bd=d;b=x;}} /* main paints only: a shade or a speck never wins a vote. The patch's own paint always stands: hair is a small paint, and with it left out every hair face voted for the skin */
       /* a vote against the patch's own paint needs a clear margin: a photo's auburn hair sits between a model's orange and the
          skin tone, a hair nearer the skin, and the whole head of hair went to skin on that hair's breadth */
-      {const own=S.label[o+t];if(b>=0&&b!==own&&RL[own]&&bd>wdE(l,RL[own])-8)b=own;}
+      {const own=S.label[o+t];if(b>=0&&b!==own&&stands(own)&&bd>wdE(l,RL[own])-8)b=own;}
       if(b<0)continue;cov[c]+=A[o+t];votes[c].set(b,(votes[c].get(b)||0)+A[o+t]);}
     for(let c=0;c<nc;c++){if(ca[c]<100||cov[c]<0.4*ca[c])continue;let w=-1,wa=0;for(const [k,v] of votes[c])if(v>wa){wa=v;w=k;}
       if(w<0||w===lbl[c]||wa<0.8*cov[c])continue;
