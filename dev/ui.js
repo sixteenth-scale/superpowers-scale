@@ -1615,6 +1615,8 @@ function twinLegs(active,hid){const rep=[];if(!S.raw)return rep;const R=S.region
     const bOf=new Map();for(let t=0;t<gB.n;t++){const u=b2a[t];if(u<0)continue;let L=bOf.get(u);if(!L){L=[];bOf.set(u,L);}L.push(t);}
     const seen=new Uint8Array(gA.n);let toA=0,toB=0,held=0,patches=0;
     for(let s0=0;s0<gA.n;s0++){if(seen[s0])continue;const la=S.label[oA+s0],lb=LB[s0];if(la<0||lb<0||la===lb)continue;
+      /* a print differs side to side: its marks are not a twin's to copy */
+      if(S.printPairs){const pp=S.printPairs.get(a)||S.printPairs.get(b);if(pp&&pp.includes(la)&&pp.includes(lb)){seen[s0]=1;continue;}}
       const q=[s0];seen[s0]=1;let ar=0,vA=0,vB=0;
       for(let h=0;h<q.length;h++){const t=q[h],i=oA+t;ar+=S.area[i];const e=ev(i);if(e===la)vA+=S.area[i];else if(e===lb)vB+=S.area[i];
         const bs=bOf.get(t);if(bs)for(const u of bs){const e2=ev(oB+u);if(e2===la)vA+=S.area[oB+u];else if(e2===lb)vB+=S.area[oB+u];}
@@ -3146,7 +3148,7 @@ function bootFromRigid(active,regM){const rep=[];const geo=new Map(active.map(pi
 /* a printed pattern (white boomerangs scattered over a blue tunic): many small marks of one paint, each closed in by one
    field paint, on one piece. The passes that set color edges on the sculpt and tidy a limb all take a small mark for a
    speck and paint it out. The marks are noted while the colors are fresh and put back once those passes are done. */
-function notePrintMarks(active){S.printMarks=null;/* only with a colored model: on a photo-only run a small island is a shadow or a glint, not a print */if(S.photoOnlyRun!==false)return;S.printMarks=null;const out=[],rep=[];
+function notePrintMarks(active){S.printMarks=null;S.printPairs=null;/* only with a colored model: on a photo-only run a small island is a shadow or a glint, not a print */if(S.photoOnlyRun!==false)return;S.printMarks=null;const out=[],rep=[];
   for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];if(!nb)continue;const seen=new Uint8Array(n),isl=new Map();
     for(let s0=0;s0<n;s0++){if(seen[s0])continue;const L=S.label[o+s0];if(L<0){seen[s0]=1;continue;}const q=[s0];seen[s0]=1;let a=0;const bord=new Map();let bl=0;
       for(let h=0;h<q.length&&q.length<60000;h++){const t=q[h];a+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L){if(!seen[u]){seen[u]=1;q.push(u);}}else if(M>=0){bord.set(M,(bord.get(M)||0)+1);bl++;}}}
@@ -3159,7 +3161,7 @@ function restorePrintMarks(hid){if(!S.printMarks)return;const LB=S.regions.map(r
   const unblur=(W,B)=>{let best=W,bd=Infinity;for(let Z=0;Z<LB.length;Z++){if(Z===W||Z===B||ar[Z]<0.05*tot)continue;const d=[0,1,2].map(k=>LB[Z][k]-LB[B][k]),dd=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];if(dd<400)continue;
       const t=[0,1,2].reduce((q,k)=>q+(LB[W][k]-LB[B][k])*d[k],0)/dd;if(t<0.25||t>0.97)continue;const res=Math.hypot(...[0,1,2].map(k=>LB[W][k]-LB[B][k]-t*d[k]));if(res<=12&&res<bd){bd=res;best=Z;}}return best;};
   S.blurMap=[];
-  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;const W0=W;W=unblur(W,B);if(W!==W0&&!S.blurMap.some(q=>q[0]===W0))S.blurMap.push([W0,S.regions[W0].rgb.slice(),S.regions[W].rgb.slice()]);if(W===B)continue;for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
+  for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;const W0=W;W=unblur(W,B);if(W!==W0&&!S.blurMap.some(q=>q[0]===W0))S.blurMap.push([W0,S.regions[W0].rgb.slice(),S.regions[W].rgb.slice()]);if(W===B)continue;(S.printPairs=S.printPairs||new Map()).set(m.pi,[W,B,W0]);for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
   (window._spcDbg=window._spcDbg||{}).printMarksBack=n;if(n)sumAreas();}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
