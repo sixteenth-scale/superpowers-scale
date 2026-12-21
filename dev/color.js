@@ -1020,7 +1020,10 @@ async function save3MF(S,fils,faceState){
       /* replace from the back so earlier offsets stay valid */
       const spans=meshSpans(xml);
       list.sort((a,b)=>spans.get(b.p.src.id).from-spans.get(a.p.src.id).from);
-      for(const {p,pi} of list){const sp=spans.get(p.src.id);
+      /* one mesh used by two pieces on the plate (both thighs, one mirrored) is written once: writing it for each piece in turn
+         cut the second into the first and left a file with no readable geometry */
+      const done=new Set();
+      for(const {p,pi} of list){if(done.has(p.src.id))continue;if(!faceState[pi]&&list.some(q=>q.p.src.id===p.src.id&&faceState[q.pi]))continue;done.add(p.src.id);const sp=spans.get(p.src.id);
         xml=xml.slice(0,sp.from)+meshXML(p.m0||p.m,paintStrings(p,faceState[pi],p.M),!p.subdivided||!!p.m0,xml,sp)+xml.slice(sp.to);}
       files.set(path,xml);}
     /* PLATES BY COLOUR. Every colour on a layer beyond the first costs a filament change, and a plate pays it on every layer the
