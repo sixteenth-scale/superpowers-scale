@@ -11976,11 +11976,16 @@ function headFix(active,regM,hid,L){const rep=[];
     const most=(pred)=>{const m=new Map();for(let t=0;t<n;t++)if(!hid[o+t]&&pred(t))m.set(S.label[o+t],(m.get(S.label[o+t])||0)+A[o+t]);let b=-1,bv=0;for(const [k,v] of m)if(v>bv){bv=v;b=k;}return b;};
     const H=most(t=>g.c[t*3+2]>z1-0.08*H_);
     /* skin: the warm, light paint with most area in the lower half of the head */
-    const F=most(t=>g.c[t*3+2]<z0+0.5*H_&&S.label[o+t]!==H&&L[(o+t)*3]>45&&chroma(o+t)>8);
+    /* (the paint itself no more vivid than skin gets: orange hair is warm and light too, and hangs low on a head) */
+    const skinLike=x=>{const r=S.regions[x];if(!r||!r.rgb)return false;const c=C.lab(...r.rgb);return Math.hypot(c[1],c[2])<=45;};
+    const F=most(t=>g.c[t*3+2]<z0+0.5*H_&&S.label[o+t]!==H&&L[(o+t)*3]>45&&chroma(o+t)>8&&skinLike(S.label[o+t]));
     if(H<0||F<0||H===F){rep.push(S.parts[pi].name+" no hair/skin");continue;}
     /* the paint itself must be a skin color (light, warm): a dark paint that merely covers warm-lit faces is not a face */
     {const r=S.regions[F];const l=r&&r.rgb?C.lab(...r.rgb):null;if(!l||l[0]<45||l[1]<0||l[2]<0||Math.hypot(l[1],l[2])<8){rep.push(S.parts[pi].name+" no skin paint");continue;}}
     S.skinReg=F;
+    /* the crown's paint on a head that has a face is its hair (or its cap): the matcher is told, so a hair the model rendered
+       as a near-black maroon prints black, while the same dark red on a suit stays a red */
+    if(S.regions[H])S.regions[H].crown=true;
     /* the face takes the face filament when one is on the shelf */
     {const j=C.PAL.findIndex(f=>f.skin&&f.owned!==false);if(j>=0&&S.regions[F]){S.regions[F].fil=j;S.regions[F].skin=true;rep.push('skin -> '+C.fname(C.PAL[j]));}}
     /* a colored model's own third color on the head — a mask across the eyes, a headband — is neither hair nor skin: a patch
@@ -13817,7 +13822,7 @@ function matchFilaments(slots){
   const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
        a dark maroon hair is Dark Chocolate, not the Red that happens to be loaded */
     /* a paint this dark is black to the eye whatever tint the model's texture gave it (hair rendered a maroon-black) */
-    if(l[0]<20&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
+    if(l[0]<20&&r.crown&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     const viaHue=b>=0&&C.dE(l,PL[b])>=20;
     if(b<0||viaHue){let b2=-1,bs2=Infinity,bd2=Infinity;for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs2){bs2=sc;bd2=d;b2=i;}}
       /* (far nearer: under 0.4 of the distance. Or the paint is a brown — dark and muted — and the file filament a vivid color:
