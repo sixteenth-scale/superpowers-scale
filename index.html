@@ -10703,6 +10703,9 @@ function quiltPanels(active,regM,hid){
      let k=0;for(const f of fam)if(f.a>=60)k++;if(k>=3)lim++;}
    /* one limb with three colors is a glove, a sleeve and a band. A patchwork costume shows on two pieces at least */
    S.patterned=lim>=2;rep.push(`patterned: ${S.patterned} (${lim} pieces with 3+ costume colors)`);}
+  /* the quilt rule is for a patchwork costume only. On any other figure it would deal each piece's panels out evenly among
+     the costume colors — a plain green leg in thirds of green, purple and hair color — and leave later steps to undo it */
+  if(!S.patterned&&!window._spcQuiltAlways){(window._spcDbg=window._spcDbg||{}).quilt=rep;return;}
   snapMainToRidges(active,5,{cheapMap,maxMove:0.7,dataW:0.12,pair:(a,b)=>quilt.has(a)&&quilt.has(b)});
   let moved=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]!==before[i])moved+=S.area[i];
   rep.push(`borders re-cut to seams: ${Math.round(moved)} mm² moved`);
