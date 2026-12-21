@@ -591,13 +591,24 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
             if(lb[0]>=60&&chr(lb)<=25&&chr(lg)>15&&(B.m.get(B.maj)||0)>=0.7*figA&&near>12){let n2=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj){S.label[i]=G.maj;n2++;}
               for(const [o,mask] of rb.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=G.maj;n2++;}
               rt.push(['belt','takes the gloves\' paint',n2]);}}}}
-      /* eyes under a mask: the sculpted eyes of a head, where they wear a mask's color (not skin, not hair), are white */
-      if(!window._spcNoMaskEyes){const re=roles.get('eyes');if(re)for(const [o,mask] of re.faces){const e=share([[o,mask]]);if(e.maj<0||e.tot<0.3)continue;const R=S.regions[e.maj];
-          if(!R||R.skin||R.hair||R.eye||e.maj===S.skinReg||chr(labR(e.maj))<=15)continue;
-          let W=-1;for(let k=0;k<S.regions.length;k++){const r=S.regions[k];if(!r||!r.rgb)continue;const l=labR(k);if(l[0]>85&&chr(l)<10){W=k;break;}}
+      /* eyes under a mask: a mask across a face (a patch of a real color that is neither skin nor hair) covers two eyes: a pair
+         of small pale patches the model shows inside it, alike in size and a few millimetres apart. They are white */
+      if(!window._spcNoMaskEyes)for(const J of jobs){if(!/head/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi];const ar=new Map();
+        for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+A[o+t]);}let g=null,h7=null;
+        for(const [X,aX] of ar){const R=S.regions[X];if(!R||R.skin||R.hair||R.crown||R.eye||X===S.skinReg||aX<10||aX>200||chr(labR(X))<=15)continue;
+          /* (measured on a hand-painted head: masked eyes are not sculpted as bumps, so the sculpt cannot place them. The model's own
+             colors can: two small pale patches inside the mask. Where the model paints the mask plain, there is nothing to go by
+             and the eyes are left to the owner) */
+          if(!S.raw||!S.colored)continue;g=g||pieceGeo(J.pi,null);
+          const bump=new Uint8Array(n);for(let t=0;t<n;t++){const i=o+t;if(hid[i]||S.label[i]!==X)continue;const l=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);bump[t]=l[0]>75&&Math.hypot(l[1],l[2])<15?1:0;}
+          const [lab,arr]=RULES.comps(g,nb,A,o,bump),cs=[];for(let k=0;k<arr.length;k++){if(arr[k]<0.8||arr[k]>9)continue;const c=[0,0,0];let w=0;for(let t=0;t<n;t++)if(lab[t]===k){for(let j=0;j<3;j++)c[j]+=g.c[t*3+j]*A[o+t];w+=A[o+t];}cs.push({k,a:arr[k],c:c.map(x=>x/w)});}
+          let best=null;for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const d=Math.hypot(cs[i].c[0]-cs[j].c[0],cs[i].c[1]-cs[j].c[1],cs[i].c[2]-cs[j].c[2]),ra=Math.max(cs[i].a,cs[j].a)/Math.min(cs[i].a,cs[j].a);
+            if(d<2.5||d>10||ra>2.2)continue;const sc=cs[i].a+cs[j].a;if(!best||sc>best.sc)best={sc,i,j,d};}
+          rt.push(['eyes','pale patches in the mask',J.name,cs.map(x=>+x.a.toFixed(1)).join(' '),best?+best.d.toFixed(1):null]);if(!best)continue;
+          let W=-1;for(let k=0;k<S.regions.length;k++){const r=S.regions[k];if(!r||!r.rgb||!(r.area>0))continue;const l=labR(k);if(l[0]>85&&chr(l)<10){W=k;break;}}
           if(W<0){W=S.regions.length;S.regions.push({id:W,rgb:[0.98,0.98,0.96],fil:-1,area:0,dE:0,patch:false,role:'eyes',eye:true});}
-          let n2=0;for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===e.maj){S.label[o+t]=W;n2++;}
-          rt.push(['eyes','white under the mask',+e.tot.toFixed(1),n2]);}}}
+          let n2=0;for(let t=0;t<n;t++)if(lab[t]===cs[best.i].k||lab[t]===cs[best.j].k){S.label[o+t]=W;if(S.keep)S.keep[o+t]=0;n2++;}
+          rt.push(['eyes','white under the mask',J.name,+best.sc.toFixed(1),n2]);}}}
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];
   /* the panel lists what this figure has: the lines and patches read off every piece, and a figure-type role (bands,
