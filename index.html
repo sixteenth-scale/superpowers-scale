@@ -571,7 +571,7 @@ tr.crown td{color:var(--accent);font-weight:600}
           <div class="field"><label class="lbl" for="spcSlots">Max filaments</label>
             <input id="spcSlots" type="number" min="1" max="16" step="1" value="8"></div>
           <div class="field"><label class="lbl" for="spcDetail">Paint detail, mm</label>
-            <input id="spcDetail" type="number" min="0.1" max="3" step="0.1" value="0.5"></div>
+            <input id="spcDetail" type="number" min="0.1" max="3" step="0.1" value="0.8"></div>
           <div class="field"><label class="lbl" for="spcPiping" title="Armoured figures: every raised edge line on the sculpt takes this filament, painted from the sculpt rather than the photos">Piping on raised edges</label>
             <select id="spcPiping"><option value="-1">none</option></select></div>
         </div>
@@ -9702,9 +9702,10 @@ C.loadPalette();
 
 /* ---------- settings ---------- */
 try{localStorage.removeItem("spcMeshyKey");q("spcKey").value="";const st=JSON.parse(localStorage.getItem("spcSettings")||"{}");
-  if(st.slots)q("spcSlots").value=st.slots;if(st.detail)q("spcDetail").value=st.detail;}catch(e){}
+  if(st.slots)q("spcSlots").value=st.slots;/* the default was 0.5 until the rules were found to be checked only at 0.8: a saved 0.5 is that old default, moved once */
+  if(st.detail)q("spcDetail").value=(st.detail===0.5&&!st.d8)?0.8:st.detail;}catch(e){}
 const saveSet=()=>{try{
-  localStorage.setItem("spcSettings",JSON.stringify({slots:+q("spcSlots").value,detail:+q("spcDetail").value}));}catch(e){}};
+  localStorage.setItem("spcSettings",JSON.stringify({slots:+q("spcSlots").value,detail:+q("spcDetail").value,d8:1}));}catch(e){}};
 ["spcKey","spcSlots","spcDetail"].forEach(id=>q(id).addEventListener("change",()=>{saveSet();ready();}));
 
 /* ---------- palette panel ---------- */
@@ -9919,7 +9920,7 @@ async function run(){S.patterned=false;
   q("spcGo").disabled=true;q("spcSave").disabled=true;saveSet();S.keep=null;S.keepHard=null;S.skinReg=-1;S.pipeRegs=null;S.stripes=null;S.below=null;S.belowP=null;S.lineF=null;S.shoulderF=null;S.strokes=null;
   const _res=window._spcResume||'';
   if(!_res){
-  var detail=Math.max(0.1,+q("spcDetail").value||0.5), slots=Math.max(1,Math.min(16,+q("spcSlots").value||8));
+  var detail=Math.max(0.1,+q("spcDetail").value||0.8), slots=Math.max(1,Math.min(16,+q("spcSlots").value||8));
   /* figure: box 2, or the model itself */
   var active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
   if(!active.length)throw new Error("No pieces are ticked to color.");
@@ -10108,8 +10109,15 @@ async function run(){S.patterned=false;
     for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1];
       const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));const r=C.icp(P,Gh,HP,a?M0:I,30,false,4,4);if(!isFinite(r.err))continue;tr.push([a,+r.err.toFixed(3)]);
       if(a===0)e0=r.err;if(!best||r.err<best.err)best={a,err:r.err,M:r.M};}
+    /* and stood on its head: a head lies on the plate any way up, and a first fit that put the chin where the crown belongs
+       is not cured by turning it about the upright. Each turn is tried flipped top to bottom as well */
+    if(!window._spcNoHeadFlip)for(let a=0;a<360;a+=30){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1],Rx=[1,0,0,0,0,-1,0,0,0,0,-1,0,0,0,0,1];
+      const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,C.mul4(Rx,T(-c[0],-c[1],-c[2]))));const r=C.icp(P,Gh,HP,M0,30,false,4,4);if(!isFinite(r.err))continue;tr.push([-1-a,+r.err.toFixed(3)]);
+      if(best&&r.err<0.9*best.err)best={a:-1-a,err:r.err,M:r.M,flip:true};}
+    ((window._spcDbg=window._spcDbg||{}).headTurns=(window._spcDbg.headTurns||[])).push([p.name,+e0.toFixed(3),best&&[best.a,+best.err.toFixed(3)],tr.filter(x=>x[0]<0).map(x=>x[1]).join(' ')]);
     (window._spcDbg=window._spcDbg||{}).headTurn={e0,best:best&&[best.a,best.err],tr};
-    if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    if(best&&best.flip){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} was upside down on the figure; it is stood the right way up (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    else if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
     else if(best&&best.a===0)regM[pi]=C.mul4(best.M,regM[pi]);}}
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
     if(!active.includes(pi)){raws.push(null);continue;}
@@ -10690,8 +10698,15 @@ function quiltPanels(active,regM,hid){
   /* a patterned figure: seams found, and a limb wears 3+ costume colors in patches. The limb passes after this
      (caps, trims, stripes, piping, blotches) all assume one suit color per limb and would paint the pattern out */
   {let lim=0;for(const pi of active){if(!/(thigh|calf|leg|arm|boot|torso|body|figure)/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();
-     for(let t=0;t<n;t++){const l=S.label[o+t];if(quilt.has(l))ar.set(l,(ar.get(l)||0)+S.area[o+t]);}let k=0;for(const v of ar.values())if(v>=60)k++;if(k>=3)lim++;}
-   S.patterned=lim>0;rep.push(`patterned: ${S.patterned} (${lim} pieces with 3+ costume colors)`);}
+     for(let t=0;t<n;t++){const l=S.label[o+t];if(quilt.has(l))ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
+     /* colors, not paints: two greens (a suit and its shaded side) are one color. Paints within 30 degrees of hue are one family */
+     const fam=[];for(const [x,v] of ar){const c=C.lab(...S.regions[x].rgb),h=Math.atan2(c[2],c[1])*180/Math.PI;let f=fam.find(q=>{let d=Math.abs(q.h-h);if(d>180)d=360-d;return d<30;});if(f)f.a+=v;else fam.push({h,a:v});}
+     let k=0;for(const f of fam)if(f.a>=60)k++;if(k>=3)lim++;}
+   /* one limb with three colors is a glove, a sleeve and a band. A patchwork costume shows on two pieces at least */
+   S.patterned=lim>=2;rep.push(`patterned: ${S.patterned} (${lim} pieces with 3+ costume colors)`);}
+  /* the quilt rule is for a patchwork costume only. On any other figure it would deal each piece's panels out evenly among
+     the costume colors — a plain green leg in thirds of green, purple and hair color — and leave later steps to undo it */
+  if(!S.patterned&&!window._spcQuiltAlways){(window._spcDbg=window._spcDbg||{}).quilt=rep;return;}
   snapMainToRidges(active,5,{cheapMap,maxMove:0.7,dataW:0.12,pair:(a,b)=>quilt.has(a)&&quilt.has(b)});
   let moved=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]!==before[i])moved+=S.area[i];
   rep.push(`borders re-cut to seams: ${Math.round(moved)} mm² moved`);
@@ -11961,16 +11976,29 @@ function headFix(active,regM,hid,L){const rep=[];
     const most=(pred)=>{const m=new Map();for(let t=0;t<n;t++)if(!hid[o+t]&&pred(t))m.set(S.label[o+t],(m.get(S.label[o+t])||0)+A[o+t]);let b=-1,bv=0;for(const [k,v] of m)if(v>bv){bv=v;b=k;}return b;};
     const H=most(t=>g.c[t*3+2]>z1-0.08*H_);
     /* skin: the warm, light paint with most area in the lower half of the head */
-    const F=most(t=>g.c[t*3+2]<z0+0.5*H_&&S.label[o+t]!==H&&L[(o+t)*3]>45&&chroma(o+t)>8);
+    /* (the paint itself no more vivid than skin gets: orange hair is warm and light too, and hangs low on a head) */
+    const skinLike=x=>{const r=S.regions[x];if(!r||!r.rgb)return false;const c=C.lab(...r.rgb);return Math.hypot(c[1],c[2])<=45;};
+    const F=most(t=>g.c[t*3+2]<z0+0.5*H_&&S.label[o+t]!==H&&L[(o+t)*3]>45&&chroma(o+t)>8&&skinLike(S.label[o+t]));
     if(H<0||F<0||H===F){rep.push(S.parts[pi].name+" no hair/skin");continue;}
     /* the paint itself must be a skin color (light, warm): a dark paint that merely covers warm-lit faces is not a face */
     {const r=S.regions[F];const l=r&&r.rgb?C.lab(...r.rgb):null;if(!l||l[0]<45||l[1]<0||l[2]<0||Math.hypot(l[1],l[2])<8){rep.push(S.parts[pi].name+" no skin paint");continue;}}
     S.skinReg=F;
+    /* the crown's paint on a head that has a face is its hair (or its cap): the matcher is told, so a hair the model rendered
+       as a near-black maroon prints black, while the same dark red on a suit stays a red */
+    if(S.regions[H])S.regions[H].crown=true;
     /* the face takes the face filament when one is on the shelf */
     {const j=C.PAL.findIndex(f=>f.skin&&f.owned!==false);if(j>=0&&S.regions[F]){S.regions[F].fil=j;S.regions[F].skin=true;rep.push('skin -> '+C.fname(C.PAL[j]));}}
+    /* a colored model's own third color on the head — a mask across the eyes, a headband — is neither hair nor skin: a patch
+       of a real color (not the hair's, not the skin's) is left out of all that follows */
+    const prot=new Uint8Array(n);if(S.colored&&!window._spcNoHeadMask){const lH=C.lab(...S.regions[H].rgb),lF=C.lab(...S.regions[F].rgb),seen=new Uint8Array(n);let pa=0;
+      for(let s0=0;s0<n;s0++){if(seen[s0]||hid[o+s0])continue;const X=S.label[o+s0];if(X<0||X===H||X===F||!S.regions[X]||!S.regions[X].rgb){seen[s0]=1;continue;}const lx=C.lab(...S.regions[X].rgb);
+        if(Math.hypot(lx[1],lx[2])<15||C.dE(lx,lH)<25||C.dE(lx,lF)<20){seen[s0]=1;continue;}const c=[s0];seen[s0]=1;let ar=0;
+        for(let h=0;h<c.length;h++){const t=c[h];ar+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&S.label[o+u]===X){seen[u]=1;c.push(u);}}}
+        if(ar>=6){for(const t of c)prot[t]=1;pa+=ar;}}
+      if(pa)rep.push('kept its own color '+pa.toFixed(0)+' mm2');}
     /* hair: joined to the crown, not skin */
     const hair=new Uint8Array(n),q=[];for(let t=0;t<n;t++)if(!hid[o+t]&&g.c[t*3+2]>z1-0.08*H_&&S.label[o+t]===H){hair[t]=1;q.push(t);}
-    for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hair[u]||S.label[o+u]===F)continue;hair[u]=1;q.push(u);}}
+    for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hair[u]||prot[u]||S.label[o+u]===F)continue;hair[u]=1;q.push(u);}}
     /* skin specks in the hair: every skin patch but the face itself that lies mostly against hair */
     {const seen=new Uint8Array(n),comps=[];
      for(let s0=0;s0<n;s0++){if(seen[s0]||S.label[o+s0]!==F)continue;const c=[s0];seen[s0]=1;let ar=0,bh=0,bt=0;
@@ -12025,7 +12053,7 @@ function headFix(active,regM,hid,L){const rep=[];
      for(let s0=0;s0<n;s0++){if(seen[s0]||hair[s0]||S.label[o+s0]!==F)continue;const c=[s0];seen[s0]=1;let ar=0;
        for(let h=0;h<c.length;h++){const t=c[h];ar+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&!hair[u]&&S.label[o+u]===F){seen[u]=1;c.push(u);}}}comps.push({c,ar});}
      comps.sort((a,b)=>b.ar-a.ar);let nf=0;for(const cp of comps.slice(1)){let vis2=0;for(const t of cp.c)if(!hid[o+t])vis2+=A[o+t];if(vis2<0.03*vis||cp.ar<0.25*comps[0].ar){for(const t of cp.c)hair[t]=1;nf+=cp.c.length;}}
-     let ns=0;for(let pass=0;pass<20;pass++){let ch=0;for(let t=0;t<n;t++){if(hair[t]||S.label[o+t]===F)continue;let vh=0,vf=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(hair[u])vh++;else if(S.label[o+u]===F)vf++;}
+     let ns=0;for(let pass=0;pass<20;pass++){let ch=0;for(let t=0;t<n;t++){if(hair[t]||prot[t]||S.label[o+t]===F)continue;let vh=0,vf=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(hair[u])vh++;else if(S.label[o+u]===F)vf++;}
        if(vh>vf&&vh>0){hair[t]=1;ch++;}else if(vf>0){S.label[o+t]=F;ch++;}}ns+=ch;if(!ch)break;}
      /* and hair islands lying mostly in the skin (a patch under the jaw) are skin */
      {const sn=new Uint8Array(n);let ni=0;for(let s0=0;s0<n;s0++){if(!hair[s0]||sn[s0])continue;const c=[s0];sn[s0]=1;let ar=0,bs=0,bt=0;
@@ -13791,12 +13819,21 @@ function matchFilaments(slots){
     if(i<0){const k=(((S.project&&S.project.ps)||{}).filament_colour||[]).findIndex(c=>hx(c)===h);C.PAL.push({vendor:"",type:"PLA",color:"Filament "+(k+1)+" #"+h,hex:"#"+h,owned:true,fromFile:true});i=C.PAL.length-1;}return i;}).filter(i=>i>=0);
   if(fileFil.length)PL.length=0,PL.push(...palLab());
   (window._spcDbg=window._spcDbg||{}).fileFil=fileFil.map(i=>C.PAL[i].hex+" "+(C.PAL[i].color||""));
-  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}if(b<0)for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs){bs=sc;bd=d;b=i;}}
+  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
+       a dark maroon hair is Dark Chocolate, not the Red that happens to be loaded */
+    /* a paint this dark is black to the eye whatever tint the model's texture gave it (hair rendered a maroon-black) */
+    if(l[0]<20&&r.crown&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
+    const viaHue=b>=0&&C.dE(l,PL[b])>=20;
+    if(b<0||viaHue){let b2=-1,bs2=Infinity,bd2=Infinity;for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs2){bs2=sc;bd2=d;b2=i;}}
+      /* (far nearer: under 0.4 of the distance. Or the paint is a brown — dark and muted — and the file filament a vivid color:
+         a brown is not a dark red. A pale tint of a loaded color, a mauve glove against Purple, stays on the loaded filament) */
+      const brown=l[0]<30&&Math.hypot(l[1],l[2])<35&&b>=0&&Math.hypot(PL[b][1],PL[b][2])>55;
+      if(b<0||(b2>=0&&(bd2<0.4*C.dE(l,PL[b])||(brown&&bd2<C.dE(l,PL[b]))))){b=b2;bd=bd2;bs=bs2;}}
     if(b<0)for(const i of allowed){const d=C.dE(l,PL[i]);if(d<bd){bd=d;b=i;}}r.fil=b;r.dE=bd;});};
-  assign();
+  assign();const mdbg=((window._spcDbg=window._spcDbg||{}).match=['slots '+slots,'first: '+S.regions.map(r=>r.area>0?C.rgb2hex(r.rgb)+(r.hair?'(hair)':'')+(r.skin?'(skin)':'')+'>'+(C.PAL[r.fil]?C.PAL[r.fil].type+' '+C.PAL[r.fil].color:'?')+' '+Math.round(r.dE):'').filter(Boolean).join('; ')]);
   for(;;){const used=new Map();S.regions.forEach(r=>used.set(r.fil,(used.get(r.fil)||0)+r.area));
     if(used.size<=slots)break;let drop=null,da=Infinity;for(const [f,a] of used)if(a<da){da=a;drop=f;}
-    allowed=[...used.keys()].filter(f=>f!==drop);assign();}
+    mdbg.push('dropped '+(C.PAL[drop]?C.PAL[drop].type+' '+C.PAL[drop].color:'?')+' '+Math.round(da)+' mm2');allowed=[...used.keys()].filter(f=>f!==drop);assign();}
 }
 
 /* ---------- regions panel ---------- */
@@ -14284,8 +14321,11 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         const K=[...sh].filter(([k,a])=>a>=0.02*tot).sort((x,y)=>y[1]-x[1]).map(([k])=>k);if(K.length<2){rt.push(['torso and head','one paint in view',J.name,[...sh].map(([k,x])=>k+':'+Math.round(x)).join(' ')]);continue;}
         /* how each paint reads in the photos: from this piece's own squarely seen faces when it wears enough of the paint there
            (a white read over the whole figure is dragged toward blue by every misplaced fleck on the limbs), else from the whole figure */
-        const Q=new Map();for(const k of K){let q=statP(f=>{for(let t=0;t<n;t++)if(dm[t]&&S.label[o+t]===k)f(o+t);});
-          if(!q||!(q.a>=5))q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
+        /* (of the two reads, the one nearer the paint's own color stands: on a piece where the paint sits in the wrong place —
+           a model's stray red on a white helmet — its read there is the color of what it wrongly covers) */
+        const Q=new Map();for(const k of K){const q1=statP(f=>{for(let t=0;t<n;t++)if(dm[t]&&S.label[o+t]===k)f(o+t);}),q2=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});
+          const ok1=q1&&q1.a>=5,ok2=q2&&q2.a>=5,own=C.lab(...S.regions[k].rgb),dz=q=>Math.hypot(0.5*(q.lab[0]-own[0]),q.lab[1]-own[1],q.lab[2]-own[2]);
+          const q=ok1&&ok2?(dz(q1)<=dz(q2)?q1:q2):(ok1?q1:(ok2?q2:null));if(q)Q.set(k,q);}
         const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2){rt.push(['torso and head','photos cannot tell its paints apart',J.name,K.map(k=>k+':'+(Q.has(k)?Q.get(k).lab.map(x=>Math.round(x)).join('/')+' a'+Math.round(Q.get(k).a):'unseen')).join(' ')]);continue;}
         /* a paint the piece wears that the photos cannot tell from the others (hair beside skin) would be painted out:
            unless it is only the blur between two of them, the piece is left as the model colored it */
