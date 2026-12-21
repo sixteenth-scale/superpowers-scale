@@ -421,8 +421,15 @@ async function run(){S.patterned=false;
     for(let a=0;a<360;a+=15){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1];
       const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,T(-c[0],-c[1],-c[2])));const r=C.icp(P,Gh,HP,a?M0:I,30,false,4,4);if(!isFinite(r.err))continue;tr.push([a,+r.err.toFixed(3)]);
       if(a===0)e0=r.err;if(!best||r.err<best.err)best={a,err:r.err,M:r.M};}
+    /* and stood on its head: a head lies on the plate any way up, and a first fit that put the chin where the crown belongs
+       is not cured by turning it about the upright. Each turn is tried flipped top to bottom as well */
+    if(!window._spcNoHeadFlip)for(let a=0;a<360;a+=30){const co=Math.cos(a*Math.PI/180),si=Math.sin(a*Math.PI/180),Rz=[co,si,0,0,-si,co,0,0,0,0,1,0,0,0,0,1],Rx=[1,0,0,0,0,-1,0,0,0,0,-1,0,0,0,0,1];
+      const M0=C.mul4(T(c[0],c[1],c[2]),C.mul4(Rz,C.mul4(Rx,T(-c[0],-c[1],-c[2]))));const r=C.icp(P,Gh,HP,M0,30,false,4,4);if(!isFinite(r.err))continue;tr.push([-1-a,+r.err.toFixed(3)]);
+      if(best&&r.err<0.9*best.err)best={a:-1-a,err:r.err,M:r.M,flip:true};}
+    ((window._spcDbg=window._spcDbg||{}).headTurns=(window._spcDbg.headTurns||[])).push([p.name,+e0.toFixed(3),best&&[best.a,+best.err.toFixed(3)],tr.filter(x=>x[0]<0).map(x=>x[1]).join(' ')]);
     (window._spcDbg=window._spcDbg||{}).headTurn={e0,best:best&&[best.a,best.err],tr};
-    if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    if(best&&best.flip){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} was upside down on the figure; it is stood the right way up (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
+    else if(best&&best.a!==0&&best.err<0.9*e0){regM[pi]=C.mul4(best.M,regM[pi]);log(`${p.name} is turned ${best.a}° to face the way the figure's head does (fit ${e0.toFixed(2)} → ${best.err.toFixed(2)} mm).`);}
     else if(best&&best.a===0)regM[pi]=C.mul4(best.M,regM[pi]);}}
   for(let pi=0;pi<S.parts.length;pi++){const p=S.parts[pi];
     if(!active.includes(pi)){raws.push(null);continue;}
@@ -4104,12 +4111,16 @@ function matchFilaments(slots){
     if(i<0){const k=(((S.project&&S.project.ps)||{}).filament_colour||[]).findIndex(c=>hx(c)===h);C.PAL.push({vendor:"",type:"PLA",color:"Filament "+(k+1)+" #"+h,hex:"#"+h,owned:true,fromFile:true});i=C.PAL.length-1;}return i;}).filter(i=>i>=0);
   if(fileFil.length)PL.length=0,PL.push(...palLab());
   (window._spcDbg=window._spcDbg||{}).fileFil=fileFil.map(i=>C.PAL[i].hex+" "+(C.PAL[i].color||""));
-  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}if(b<0)for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs){bs=sc;bd=d;b=i;}}
+  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
+       a dark maroon hair is Dark Chocolate, not the Red that happens to be loaded */
+    const viaHue=b>=0&&C.dE(l,PL[b])>=20;
+    if(b<0||viaHue){let b2=-1,bs2=Infinity,bd2=Infinity;for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs2){bs2=sc;bd2=d;b2=i;}}
+      if(b<0||(b2>=0&&bd2<0.6*C.dE(l,PL[b]))){b=b2;bd=bd2;bs=bs2;}}
     if(b<0)for(const i of allowed){const d=C.dE(l,PL[i]);if(d<bd){bd=d;b=i;}}r.fil=b;r.dE=bd;});};
-  assign();
+  assign();const mdbg=((window._spcDbg=window._spcDbg||{}).match=['slots '+slots,'first: '+S.regions.map(r=>r.area>0?C.rgb2hex(r.rgb)+(r.hair?'(hair)':'')+(r.skin?'(skin)':'')+'>'+(C.PAL[r.fil]?C.PAL[r.fil].type+' '+C.PAL[r.fil].color:'?')+' '+Math.round(r.dE):'').filter(Boolean).join('; ')]);
   for(;;){const used=new Map();S.regions.forEach(r=>used.set(r.fil,(used.get(r.fil)||0)+r.area));
     if(used.size<=slots)break;let drop=null,da=Infinity;for(const [f,a] of used)if(a<da){da=a;drop=f;}
-    allowed=[...used.keys()].filter(f=>f!==drop);assign();}
+    mdbg.push('dropped '+(C.PAL[drop]?C.PAL[drop].type+' '+C.PAL[drop].color:'?')+' '+Math.round(da)+' mm2');allowed=[...used.keys()].filter(f=>f!==drop);assign();}
 }
 
 /* ---------- regions panel ---------- */
