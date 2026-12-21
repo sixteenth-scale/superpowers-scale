@@ -1010,8 +1010,12 @@ function quiltPanels(active,regM,hid){
   /* a patterned figure: seams found, and a limb wears 3+ costume colors in patches. The limb passes after this
      (caps, trims, stripes, piping, blotches) all assume one suit color per limb and would paint the pattern out */
   {let lim=0;for(const pi of active){if(!/(thigh|calf|leg|arm|boot|torso|body|figure)/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();
-     for(let t=0;t<n;t++){const l=S.label[o+t];if(quilt.has(l))ar.set(l,(ar.get(l)||0)+S.area[o+t]);}let k=0;for(const v of ar.values())if(v>=60)k++;if(k>=3)lim++;}
-   S.patterned=lim>0;rep.push(`patterned: ${S.patterned} (${lim} pieces with 3+ costume colors)`);}
+     for(let t=0;t<n;t++){const l=S.label[o+t];if(quilt.has(l))ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
+     /* colors, not paints: two greens (a suit and its shaded side) are one color. Paints within 30 degrees of hue are one family */
+     const fam=[];for(const [x,v] of ar){const c=C.lab(...S.regions[x].rgb),h=Math.atan2(c[2],c[1])*180/Math.PI;let f=fam.find(q=>{let d=Math.abs(q.h-h);if(d>180)d=360-d;return d<30;});if(f)f.a+=v;else fam.push({h,a:v});}
+     let k=0;for(const f of fam)if(f.a>=60)k++;if(k>=3)lim++;}
+   /* one limb with three colors is a glove, a sleeve and a band. A patchwork costume shows on two pieces at least */
+   S.patterned=lim>=2;rep.push(`patterned: ${S.patterned} (${lim} pieces with 3+ costume colors)`);}
   snapMainToRidges(active,5,{cheapMap,maxMove:0.7,dataW:0.12,pair:(a,b)=>quilt.has(a)&&quilt.has(b)});
   let moved=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]!==before[i])moved+=S.area[i];
   rep.push(`borders re-cut to seams: ${Math.round(moved)} mm² moved`);
@@ -4113,9 +4117,14 @@ function matchFilaments(slots){
   (window._spcDbg=window._spcDbg||{}).fileFil=fileFil.map(i=>C.PAL[i].hex+" "+(C.PAL[i].color||""));
   const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
        a dark maroon hair is Dark Chocolate, not the Red that happens to be loaded */
+    /* a paint this dark is black to the eye whatever tint the model's texture gave it (hair rendered a maroon-black) */
+    if(l[0]<20&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     const viaHue=b>=0&&C.dE(l,PL[b])>=20;
     if(b<0||viaHue){let b2=-1,bs2=Infinity,bd2=Infinity;for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs2){bs2=sc;bd2=d;b2=i;}}
-      if(b<0||(b2>=0&&bd2<0.6*C.dE(l,PL[b]))){b=b2;bd=bd2;bs=bs2;}}
+      /* (far nearer: under 0.4 of the distance. Or the paint is a brown — dark and muted — and the file filament a vivid color:
+         a brown is not a dark red. A pale tint of a loaded color, a mauve glove against Purple, stays on the loaded filament) */
+      const brown=l[0]<30&&Math.hypot(l[1],l[2])<35&&b>=0&&Math.hypot(PL[b][1],PL[b][2])>55;
+      if(b<0||(b2>=0&&(bd2<0.4*C.dE(l,PL[b])||(brown&&bd2<C.dE(l,PL[b]))))){b=b2;bd=bd2;bs=bs2;}}
     if(b<0)for(const i of allowed){const d=C.dE(l,PL[i]);if(d<bd){bd=d;b=i;}}r.fil=b;r.dE=bd;});};
   assign();const mdbg=((window._spcDbg=window._spcDbg||{}).match=['slots '+slots,'first: '+S.regions.map(r=>r.area>0?C.rgb2hex(r.rgb)+(r.hair?'(hair)':'')+(r.skin?'(skin)':'')+'>'+(C.PAL[r.fil]?C.PAL[r.fil].type+' '+C.PAL[r.fil].color:'?')+' '+Math.round(r.dE):'').filter(Boolean).join('; ')]);
   for(;;){const used=new Map();S.regions.forEach(r=>used.set(r.fil,(used.get(r.fil)||0)+r.area));
