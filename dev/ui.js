@@ -15,9 +15,10 @@ C.loadPalette();
 
 /* ---------- settings ---------- */
 try{localStorage.removeItem("spcMeshyKey");q("spcKey").value="";const st=JSON.parse(localStorage.getItem("spcSettings")||"{}");
-  if(st.slots)q("spcSlots").value=st.slots;if(st.detail)q("spcDetail").value=st.detail;}catch(e){}
+  if(st.slots)q("spcSlots").value=st.slots;/* the default was 0.5 until the rules were found to be checked only at 0.8: a saved 0.5 is that old default, moved once */
+  if(st.detail)q("spcDetail").value=(st.detail===0.5&&!st.d8)?0.8:st.detail;}catch(e){}
 const saveSet=()=>{try{
-  localStorage.setItem("spcSettings",JSON.stringify({slots:+q("spcSlots").value,detail:+q("spcDetail").value}));}catch(e){}};
+  localStorage.setItem("spcSettings",JSON.stringify({slots:+q("spcSlots").value,detail:+q("spcDetail").value,d8:1}));}catch(e){}};
 ["spcKey","spcSlots","spcDetail"].forEach(id=>q(id).addEventListener("change",()=>{saveSet();ready();}));
 
 /* ---------- palette panel ---------- */
@@ -232,7 +233,7 @@ async function run(){S.patterned=false;
   q("spcGo").disabled=true;q("spcSave").disabled=true;saveSet();S.keep=null;S.keepHard=null;S.skinReg=-1;S.pipeRegs=null;S.stripes=null;S.below=null;S.belowP=null;S.lineF=null;S.shoulderF=null;S.strokes=null;
   const _res=window._spcResume||'';
   if(!_res){
-  var detail=Math.max(0.1,+q("spcDetail").value||0.5), slots=Math.max(1,Math.min(16,+q("spcSlots").value||8));
+  var detail=Math.max(0.1,+q("spcDetail").value||0.8), slots=Math.max(1,Math.min(16,+q("spcSlots").value||8));
   /* figure: box 2, or the model itself */
   var active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
   if(!active.length)throw new Error("No pieces are ticked to color.");
