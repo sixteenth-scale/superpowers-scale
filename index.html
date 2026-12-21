@@ -14577,12 +14577,8 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
     {const labR=k=>C.lab(...S.regions[k].rgb),chr=l=>Math.hypot(l[1],l[2]);
       const share=(faces)=>{const m=new Map();let tot=0;for(const [o,mask] of faces)for(let t=0;t<mask.length;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;m.set(l,(m.get(l)||0)+A[o+t]);tot+=A[o+t];}
         let k=-1,v=0;for(const [x,y] of m)if(y>v){v=y;k=x;}return {maj:k,share:tot?v/tot:0,tot,m};};
-      /* a cuff is part of its glove: where the glove below wears a paint of its own and the ring above it still wears the suit's,
-         the ring takes the glove's paint. A ring already in a third paint is trim and keeps it */
-      if(!window._spcNoCuff&&suit>=0)for(const J of jobs){const m=J.masks;if(!m||!m.band||!m.below||!/arm|leg|calf|shin/i.test(J.name))continue;const o=J.o,n=J.n;
-        const g=share([[o,m.below]]),b=share([[o,m.band]]);if(g.maj<0||g.maj===suit||g.share<0.6||b.maj!==suit||b.tot<0.5)continue;
-        let n2=0;for(let t=0;t<n;t++)if(m.band[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=g.maj;n2++;}
-        if(n2)rt.push(['cuff','takes the glove or boot paint',J.name,n2]);}
+      /* (tried and withdrawn: giving a suit-colored cuff ring the glove's paint. Scored against two hand-painted figures it was
+         wrong on both — the owner's own cuff edits were a 0.3 mm shift of the line, not a recolored ring) */
       /* a belt whose own color is a pale tint with no filament near it (a model's washed-out pink for a purple belt) matches the
          gloves, as accents on these figures do; failing gloves of their own color, the boots */
       if(!window._spcNoBeltAccent&&suit>=0){const rb=roles.get('belt'),rg=roles.get('boots and gloves');
