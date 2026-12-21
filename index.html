@@ -10168,7 +10168,9 @@ async function run(){S.patterned=false;
   /* what the assembly left out (pins, a loose accessory) is not colored from the photos; a second version of a part is colored, but is not part of the figure the photos are laid on */
   var asmVar=new Map(S.asm?S.asm.variantOf:[]);
   if(S.asm&&S.asm.out.length){const o=new Set(S.asm.out);active=active.filter(i=>!o.has(i));}
-  let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.filter(i=>!asmVar.has(i)).map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
+  /* a second version of a part sits in the same place as the first: it is not run through the coloring at all, and at the end takes the first one's paint, spot for spot */
+  active=active.filter(i=>!asmVar.has(i));
+  let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
@@ -10735,11 +10737,22 @@ async function run(){S.patterned=false;
         for(let h=0;h<c.length;h++){const t=c[h];if(sawF(t))sz+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&ar[u]===a&&S.label[o+u]===l0){seen[u]=1;c.push(u);}}}
         if(sz>=1)((window._spcDbg=window._spcDbg||{}).patchDbg=window._spcDbg.patchDbg||[]).push([p.name.slice(0,8),a,Math.round(sz),Math.round(size.get(a)),l0,w]);
         if(sz>=0.35*size.get(a))continue;
+        /* a patch no photo saw any of (the back of a hanging panel) simply follows its area */
+        if(sz===0){for(const t of c)if(!hid[o+t]){S.label[o+t]=w;mv++;}continue;}
         /* is this the main paint of another piece lying close by? */
         let hit=0,tried=0;for(let k=0;k<c.length;k+=Math.max(1,Math.floor(c.length/40))){const t=c[k];tried++;let ok=false;
           for(const [dx,dy,dz] of [[0,0,0],[2.5,0,0],[-2.5,0,0],[0,2.5,0],[0,-2.5,0],[0,0,2.5],[0,0,-2.5]]){const [j,d]=GA.near(g.c[t*3]+dx,g.c[t*3+1]+dy,g.c[t*3+2]+dz,3);if(j>=0&&own[j]!==pi&&dom.get(own[j])===l0){ok=true;break;}}if(ok)hit++;}
         if(hit>=0.5*tried){for(const t of c)S.label[o+t]=w;mv+=c.length;}}}
     (window._spcDbg=window._spcDbg||{}).areaPatch=mv;}catch(e){console.warn('areaPatch',e);}
+  /* (hand-held photos) a hand moves more between the photo and the plate's pose than anything else, so the sleeve's paint strays
+     onto it. A sculpted area at the end of an arm (the hand below its cuff) that shows skin on three tenths of it or more is a
+     bare hand: skin all over. A gloved hand shows none and is left alone */
+  if(cz&&S.skinReg>=0)try{let mv=0;const sk=S.skinReg;for(const pi of active){const p=S.parts[pi];if(!/\barm/i.test(p.name))continue;const o=S.offs[pi],n=p.m.f.length/3,g=pieceGeo(pi,null);
+      if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi];
+      let z0=Infinity,z1=-Infinity;for(let t=0;t<n;t++){const z=g.c[t*3+2];if(z<z0)z0=z;if(z>z1)z1=z;}const zc=z0+0.24*(z1-z0);
+      const st=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;let q=st.get(ar[t]);if(!q){q=[0,0,0];st.set(ar[t],q);}const a=S.area[o+t];q[0]+=a;if(g.c[t*3+2]<zc)q[1]+=a;if(S.label[o+t]===sk)q[2]+=a;}
+      for(let t=0;t<n;t++){const q=st.get(ar[t]);if(!q||q[0]<6||q[1]<0.7*q[0]||q[2]<0.3*q[0])continue;if(S.label[o+t]!==sk&&S.label[o+t]>=0){S.label[o+t]=sk;mv++;}}}
+    (window._spcDbg=window._spcDbg||{}).bareHands=mv;}catch(e){console.warn('bareHands',e);}
   /* (hand-held photos) a head is the same on its left and its right. Where the two sides disagree, each spot takes what most of
      the spot and its mirror image, with their near surroundings, say; evenly split, the costume's paint wins over skin (a mask
      photographed from above loses the eye on the far side) */
@@ -10894,6 +10907,19 @@ async function run(){S.patterned=false;
    (window._spcDbg=window._spcDbg||{}).hiddenOne=nh;}
   /* a pin or peg is one paint: its majority */
   for(const pi of active){if(!/(pin|peg)/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3,m=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0)m.set(l,(m.get(l)||0)+S.area[o+t]);}let b=-1,bv=0;for(const [k,v] of m)if(v>bv){bv=v;b=k;}if(b>=0)for(let t=0;t<n;t++)S.label[o+t]=b;}
+  if(S.asm&&S.asm.variantOf.length)try{let nv=0;for(const [vi,pi] of S.asm.variantOf){if(!S.on.has(vi)||!active.includes(pi))continue;const gp=pieceGeo(pi,null),gv=pieceGeo(vi,null),G=C.grid(gp.c,1.0),op=S.offs[pi],ov=S.offs[vi];
+      /* where the two differ in shape (an open hand where the first has a fist), the second takes the paint that most of the first
+         one's differing part wears: skin for skin, not the sleeve that happens to lie nearest */
+      const Gv=C.grid(gv.c,1.0),far=new Map();let fa=0;const stp=Math.max(1,Math.floor(gp.n/60000));for(let t=0;t<gp.n;t+=stp){const [j,d]=Gv.near(gp.c[t*3],gp.c[t*3+1],gp.c[t*3+2],1.2);if(j<0){const l=S.label[op+t];if(l>=0){far.set(l,(far.get(l)||0)+S.area[op+t]);fa+=S.area[op+t];}}}
+      let fl=-1,fb=0;for(const [l,x] of far)if(x>fb){fb=x;fl=l;}
+      for(let t=0;t<gv.n;t++){let [j,d]=G.near(gv.c[t*3],gv.c[t*3+1],gv.c[t*3+2],1.2);if(j>=0&&S.label[op+j]>=0){S.label[ov+t]=S.label[op+j];nv++;continue;}
+        if(fl>=0&&fa>=2){S.label[ov+t]=fl;nv++;continue;}[j,d]=G.near(gv.c[t*3],gv.c[t*3+1],gv.c[t*3+2],9);if(j>=0&&S.label[op+j]>=0){S.label[ov+t]=S.label[op+j];nv++;}}
+      /* what is still bare takes its neighbours' paint */
+      const nb=S.nb[vi];let q=[];for(let t=0;t<gv.n;t++)if(S.label[ov+t]>=0)q.push(t);for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&S.label[ov+u]<0){S.label[ov+u]=S.label[ov+t];q.push(u);}}}}
+    (window._spcDbg=window._spcDbg||{}).variantFaces=nv;}catch(e){console.warn('variants',e);}
+  /* pins the assembly set aside are never seen once the figure is together: they take the figure's main paint, so they need no filament of their own */
+  if(S.asm&&S.asm.out.length)try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];let b=-1;ar.forEach((x,i)=>{if(b<0||x>ar[b])b=i;});
+    if(b>=0)for(const pi of S.asm.out){if(!S.on.has(pi)||!/pin\b|\bpeg\b/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)S.label[o+t]=b;}}catch(e){console.warn('pins',e);}
   sumAreas();
   matchFilaments(slots);
   if(S.patterned)try{shadeTwins(active);}catch(e){console.warn(e);}
