@@ -14321,8 +14321,11 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
         const K=[...sh].filter(([k,a])=>a>=0.02*tot).sort((x,y)=>y[1]-x[1]).map(([k])=>k);if(K.length<2){rt.push(['torso and head','one paint in view',J.name,[...sh].map(([k,x])=>k+':'+Math.round(x)).join(' ')]);continue;}
         /* how each paint reads in the photos: from this piece's own squarely seen faces when it wears enough of the paint there
            (a white read over the whole figure is dragged toward blue by every misplaced fleck on the limbs), else from the whole figure */
-        const Q=new Map();for(const k of K){let q=statP(f=>{for(let t=0;t<n;t++)if(dm[t]&&S.label[o+t]===k)f(o+t);});
-          if(!q||!(q.a>=5))q=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});if(q&&q.a>=5)Q.set(k,q);}
+        /* (of the two reads, the one nearer the paint's own color stands: on a piece where the paint sits in the wrong place —
+           a model's stray red on a white helmet — its read there is the color of what it wrongly covers) */
+        const Q=new Map();for(const k of K){const q1=statP(f=>{for(let t=0;t<n;t++)if(dm[t]&&S.label[o+t]===k)f(o+t);}),q2=statP(f=>{for(const J2 of jobs)for(let t=0;t<J2.n;t++)if(S.label[J2.o+t]===k)f(J2.o+t);});
+          const ok1=q1&&q1.a>=5,ok2=q2&&q2.a>=5,own=C.lab(...S.regions[k].rgb),dz=q=>Math.hypot(0.5*(q.lab[0]-own[0]),q.lab[1]-own[1],q.lab[2]-own[2]);
+          const q=ok1&&ok2?(dz(q1)<=dz(q2)?q1:q2):(ok1?q1:(ok2?q2:null));if(q)Q.set(k,q);}
         const KK=[];for(const k of K){if(!Q.has(k))continue;if(KK.every(j=>gap(Q.get(k),Q.get(j))))KK.push(k);}if(KK.length<2){rt.push(['torso and head','photos cannot tell its paints apart',J.name,K.map(k=>k+':'+(Q.has(k)?Q.get(k).lab.map(x=>Math.round(x)).join('/')+' a'+Math.round(Q.get(k).a):'unseen')).join(' ')]);continue;}
         /* a paint the piece wears that the photos cannot tell from the others (hair beside skin) would be painted out:
            unless it is only the blur between two of them, the piece is left as the model colored it */
