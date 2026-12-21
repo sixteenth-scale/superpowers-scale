@@ -568,6 +568,36 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
               for(const t of U)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=cur;n2++;}nu++;}
             if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}}
     dbg.allRoles=[...roles.values()];
+    /* ---- accents (from the owner's edits to a finished figure) ---- */
+    {const labR=k=>C.lab(...S.regions[k].rgb),chr=l=>Math.hypot(l[1],l[2]);
+      const share=(faces)=>{const m=new Map();let tot=0;for(const [o,mask] of faces)for(let t=0;t<mask.length;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;m.set(l,(m.get(l)||0)+A[o+t]);tot+=A[o+t];}
+        let k=-1,v=0;for(const [x,y] of m)if(y>v){v=y;k=x;}return {maj:k,share:tot?v/tot:0,tot,m};};
+      /* a cuff is part of its glove: where the glove below wears a paint of its own and the ring above it still wears the suit's,
+         the ring takes the glove's paint. A ring already in a third paint is trim and keeps it */
+      if(!window._spcNoCuff&&suit>=0)for(const J of jobs){const m=J.masks;if(!m||!m.band||!m.below||!/arm|leg|calf|shin/i.test(J.name))continue;const o=J.o,n=J.n;
+        const g=share([[o,m.below]]),b=share([[o,m.band]]);if(g.maj<0||g.maj===suit||g.share<0.6||b.maj!==suit||b.tot<0.5)continue;
+        let n2=0;for(let t=0;t<n;t++)if(m.band[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=g.maj;n2++;}
+        if(n2)rt.push(['cuff','takes the glove or boot paint',J.name,n2]);}
+      /* a belt whose own color is a pale tint with no filament near it (a model's washed-out pink for a purple belt) matches the
+         gloves, as accents on these figures do; failing gloves of their own color, the boots */
+      if(!window._spcNoBeltAccent&&suit>=0){const rb=roles.get('belt'),rg=roles.get('boots and gloves');
+        if(rb&&rg){const isArm=o=>{const J=jobs.find(j=>j.o===o);return !!J&&/(^|[^a-z])arm([^a-z]|$)/i.test(J.name);};
+          let G=share(rg.faces.filter(x=>isArm(x[0])));if(G.maj<0||G.maj===suit||G.share<0.6)G=share(rg.faces.filter(x=>!isArm(x[0])));
+          const B=share(rb.faces);
+          if(B.maj>=0&&G.maj>=0&&B.maj!==G.maj&&B.maj!==suit&&G.maj!==suit&&G.share>=0.6){const lb=labR(B.maj),lg=labR(G.maj);
+            let figA=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj&&!hid[i])figA+=A[i];
+            let near=Infinity;for(const f of C.PAL){if(!f||!f.hex||f.owned===false)continue;const d=C.dE(lb,C.labHex(f.hex));if(d<near)near=d;}
+            rt.push(['belt','accent test',lb.map(Math.round),lg.map(Math.round),+near.toFixed(1),+((B.m.get(B.maj)||0)/Math.max(1e-9,figA)).toFixed(2)]);
+            if(lb[0]>=60&&chr(lb)<=25&&chr(lg)>15&&(B.m.get(B.maj)||0)>=0.7*figA&&near>12){let n2=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj){S.label[i]=G.maj;n2++;}
+              for(const [o,mask] of rb.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=G.maj;n2++;}
+              rt.push(['belt','takes the gloves\' paint',n2]);}}}}
+      /* eyes under a mask: the sculpted eyes of a head, where they wear a mask's color (not skin, not hair), are white */
+      if(!window._spcNoMaskEyes){const re=roles.get('eyes');if(re)for(const [o,mask] of re.faces){const e=share([[o,mask]]);if(e.maj<0||e.tot<0.3)continue;const R=S.regions[e.maj];
+          if(!R||R.skin||R.hair||R.eye||e.maj===S.skinReg||chr(labR(e.maj))<=15)continue;
+          let W=-1;for(let k=0;k<S.regions.length;k++){const r=S.regions[k];if(!r||!r.rgb)continue;const l=labR(k);if(l[0]>85&&chr(l)<10){W=k;break;}}
+          if(W<0){W=S.regions.length;S.regions.push({id:W,rgb:[0.98,0.98,0.96],fil:-1,area:0,dE:0,patch:false,role:'eyes',eye:true});}
+          let n2=0;for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===e.maj){S.label[o+t]=W;n2++;}
+          rt.push(['eyes','white under the mask',+e.tot.toFixed(1),n2]);}}}
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];
   /* the panel lists what this figure has: the lines and patches read off every piece, and a figure-type role (bands,

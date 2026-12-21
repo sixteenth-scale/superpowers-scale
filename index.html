@@ -574,6 +574,8 @@ tr.crown td{color:var(--accent);font-weight:600}
             <input id="spcDetail" type="number" min="0.1" max="3" step="0.1" value="0.8"></div>
           <div class="field"><label class="lbl" for="spcPiping" title="Armoured figures: every raised edge line on the sculpt takes this filament, painted from the sculpt rather than the photos">Piping on raised edges</label>
             <select id="spcPiping"><option value="-1">none</option></select></div>
+          <div class="field"><label class="lbl" for="spcSupFil" title="Supports and their interface print in this one filament, so no stray color touches a surface">Supports print in</label>
+            <select id="spcSupFil"><option value="-1">main color</option></select></div>
         </div>
         <div class="mbtns spc-btns">
           <button class="catbtn" id="spcGo" disabled>Color it</button>
@@ -9585,9 +9587,20 @@ function meshXML(m,codes,keepVerts,oldXml,sp){
    that still holds the finish, with supports that come off by hand (organic trees, 0.16 mm top gap, a 3-layer raft). Written into
    every 3MF saved here, as the process "Figure 0.2 nozzle HQ", so a figure opens in Bambu Studio ready to slice. */
 const FIGURE_PROFILE={process:{"print_settings_id": "Figure 0.2 nozzle HQ", "layer_height": "0.08", "initial_layer_print_height": "0.12", "line_width": "0.22", "outer_wall_line_width": "0.22", "inner_wall_line_width": "0.24", "top_surface_line_width": "0.22", "sparse_infill_line_width": "0.24", "internal_solid_infill_line_width": "0.24", "support_line_width": "0.22", "initial_layer_line_width": "0.24", "wall_loops": "3", "top_shell_layers": "7", "bottom_shell_layers": "5", "top_shell_thickness": "0.6", "bottom_shell_thickness": "0.4", "sparse_infill_density": "15%", "sparse_infill_pattern": "gyroid", "infill_wall_overlap": "15%", "wall_generator": "arachne", "precise_outer_wall": "1", "precise_z_height": "1", "wall_sequence": "inner wall/outer wall", "detect_thin_wall": "1", "detect_overhang_wall": "1", "reduce_crossing_wall": "1", "resolution": "0.01", "elefant_foot_compensation": "0.1", "xy_contour_compensation": "0", "xy_hole_compensation": "0", "seam_position": "back", "seam_slope_type": "external", "seam_slope_conditional": "1", "scarf_angle_threshold": "155", "seam_slope_steps": "10", "seam_slope_start_height": "0", "seam_slope_entire_loop": "0", "seam_slope_inner_walls": "0", "ironing_type": "no ironing", "outer_wall_speed": ["40", "40"], "inner_wall_speed": ["80", "80"], "small_perimeter_speed": ["50%", "50%"], "small_perimeter_threshold": ["0", "0"], "sparse_infill_speed": ["120", "120"], "internal_solid_infill_speed": ["100", "100"], "top_surface_speed": ["40", "40"], "gap_infill_speed": ["60", "60"], "support_speed": ["90", "90"], "support_interface_speed": ["50", "50"], "bridge_speed": ["25", "25"], "initial_layer_speed": ["25", "25"], "initial_layer_infill_speed": ["40", "40"], "travel_speed": ["400", "400"], "overhang_1_4_speed": ["40", "40"], "overhang_2_4_speed": ["25", "25"], "overhang_3_4_speed": ["12", "12"], "overhang_4_4_speed": ["8", "8"], "default_acceleration": ["5000", "5000"], "outer_wall_acceleration": ["2500", "2500"], "inner_wall_acceleration": ["4000", "4000"], "top_surface_acceleration": ["2000", "2000"], "initial_layer_acceleration": ["500", "500"], "travel_acceleration": ["8000", "8000"], "sparse_infill_acceleration": ["100%", "100%"], "default_jerk": "9", "outer_wall_jerk": "8", "inner_wall_jerk": "9", "infill_jerk": "9", "top_surface_jerk": "9", "initial_layer_jerk": "9", "travel_jerk": "12", "enable_support": "1", "support_type": "tree(auto)", "support_style": "organic", "support_threshold_angle": "40", "support_on_build_plate_only": "0", "support_top_z_distance": "0.16", "support_bottom_z_distance": "0.16", "support_interface_top_layers": "3", "support_interface_bottom_layers": "2", "support_interface_pattern": "rectilinear_interlaced", "support_interface_spacing": "0.4", "support_object_xy_distance": "0.35", "support_expansion": "0", "bridge_no_support": "1", "max_bridge_length": "8", "support_remove_small_overhang": "1", "support_critical_regions_only": "0", "tree_support_branch_angle": "45", "tree_support_branch_diameter": "3", "tree_support_wall_count": "1", "tree_support_branch_distance": "5", "raft_layers": "3", "raft_contact_distance": "0.12", "raft_first_layer_density": "90%", "raft_first_layer_expansion": "2", "raft_expansion": "1.5", "brim_type": "no_brim", "enable_prime_tower": "1", "prime_tower_width": "20", "prime_tower_brim_width": "3", "flush_into_infill": "1", "flush_into_support": "1", "flush_into_objects": "0", "print_sequence": "by layer", "timelapse_type": "0", "spiral_mode": "0"},printer:{"printer_settings_id": "Bambu Lab P1S 0.2 nozzle", "printer_variant": "0.2", "nozzle_diameter": ["0.2"], "max_layer_height": ["0.14"], "min_layer_height": ["0.04"], "retraction_length": ["0.8", "0.8"], "z_hop": ["0.4", "0.4"], "z_hop_types": ["Auto Lift", "Auto Lift"], "wipe": ["1", "1"], "retract_when_changing_layer": ["1", "1"]},filament:{"filament_max_volumetric_speed": "3", "slow_down_layer_time": "8", "slow_down_min_speed": "10", "fan_max_speed": "100", "fan_min_speed": "100", "overhang_fan_speed": "100", "overhang_fan_threshold": "25%", "additional_cooling_fan_speed": "70", "close_fan_the_first_x_layers": "1", "slow_down_for_layer_cooling": "1", "nozzle_temperature": "220", "nozzle_temperature_initial_layer": "220", "reduce_fan_stop_start_freq": "1"},matteHotter:5};
+/* THE OWNER'S STANDARD (Dec 2026, from his own edits to a finished project): four walls and a 0.8 mm top shell so the color under a
+   surface does not show through, no flushing into infill for the same reason, no raft, a brim on outer edges only, and supports
+   printed in one named filament (the figure's main color unless he picks another) so no stray color touches a surface. These go
+   into every saved project, on any printer. */
+const FIGURE_STANDARD={"wall_loops":"4","top_shell_thickness":"0.8","flush_into_infill":"0","raft_layers":"0","brim_type":"outer_only","brim_width":"8"};
 function applyFigureProfile(ps){if(!ps||globalThis._spcNoProfile)return ps;
+  const std=()=>{if(globalThis._spcNoStandard)return;for(const k in FIGURE_STANDARD)ps[k]=FIGURE_STANDARD[k];const sf=+globalThis._spcSupportSlot||0;if(sf>0){ps.support_filament=String(sf);ps.support_interface_filament=String(sf);}};
+  /* the P1S figure profile (speeds, retraction, the 0.2 nozzle preset) is for a P1S project. A project set up for another printer
+     keeps that printer's own preset and machine settings untouched; only the standard above is written in */
+  const p1s=/P1S|P1P/i.test(String(ps.printer_model||"")+" "+String(ps.printer_settings_id||""));
+  if(!p1s){std();return ps;}
   for(const k in FIGURE_PROFILE.process)if(k in ps)ps[k]=FIGURE_PROFILE.process[k];
   for(const k in FIGURE_PROFILE.printer)if(k in ps)ps[k]=FIGURE_PROFILE.printer[k];
+  std();
   const nf=(ps.filament_colour||[]).length;
   for(const k in FIGURE_PROFILE.filament)if(k in ps&&Array.isArray(ps[k]))ps[k]=ps[k].map(()=>FIGURE_PROFILE.filament[k]);
   /* matte filaments run a little hotter (their matting agent is the one thing here that clogs a 0.2 nozzle) */
@@ -13841,6 +13854,10 @@ function renderRegions(){
   if(typeof renderRoles==="function")renderRoles();
   const box=q("spcRegions");
   if(!S.regions.length||!S.label){box.innerHTML="";return;}
+  /* the filaments on the figure, for the choice of support filament */
+  {const sel=q("spcSupFil");if(sel){const cur=sel.value,seen=new Set(),ops=['<option value="-1">main color</option>'];
+    [...S.regions].filter(r=>r.area>0&&C.PAL[r.fil]).sort((x,y)=>y.area-x.area).forEach(r=>{if(seen.has(r.fil))return;seen.add(r.fil);ops.push(`<option value="${r.fil}">${esc(C.fname(C.PAL[r.fil]))}</option>`);});
+    sel.innerHTML=ops.join("");if([...sel.options].some(o=>o.value===cur))sel.value=cur;}}
   const tot=S.regions.reduce((s,r)=>s+r.area,0)||1, PL=palLab();
   box.innerHTML=S.regions.map((r,i)=>{ if(r.area<=0)return "";
     const l=C.lab(...r.rgb), order=C.PAL.map((f,j)=>[j,C.dE(l,PL[j])]).sort((a,b)=>a[1]-b[1]);
@@ -13971,10 +13988,13 @@ q("spcSave").onclick=async()=>{
       if(miss){fillUnlabeled([pi]);const cnt=new Map();for(let i=0;i<n;i++){const L=S.label[o+i];if(L>=0)cnt.set(L,(cnt.get(L)||0)+1);}let top=0,tv=-1;for(const [L,v] of cnt)if(v>tv){tv=v;top=L;}for(let i=0;i<n;i++)if(S.label[o+i]<0)S.label[o+i]=top;}
       const st=new Uint8Array(n);for(let i=0;i<n;i++)st[i]=slot.get(S.regions[S.label[o+i]].fil);list.push(p);states.push(st);});
     if(!list.length)throw new Error("Nothing colored to save yet.");
+    /* supports print in one filament: the one picked, else the figure's main color */
+    {const pick=q("spcSupFil")?+q("spcSupFil").value:-1;globalThis._spcSupportSlot=(pick>=0&&slot.has(pick))?slot.get(pick):(order.length?slot.get(order[0]):0);}
+    const p1s=/P1S|P1P/i.test(String((ps0&&(ps0.printer_model||""))||"")+" "+String((ps0&&(ps0.printer_settings_id||""))||""));
     const blob=await C.save3MF({project:S.project,parts:list},fils,states);
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=S.targetName.replace(/\.\w+$/,"").replace(/_color$/,"")+"_color.3mf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-    log(`Saved ${a.download} — ${list.length} piece${list.length>1?"s":""} painted, everything else untouched.`+(globalThis._spcPlateNote||"")+`\nPrint profile "Figure 0.2 nozzle HQ" written in (0.2 nozzle, 0.08 mm layers, organic supports, 3-layer raft): open the file and accept the project settings.\n`+
+    log(`Saved ${a.download} — ${list.length} piece${list.length>1?"s":""} painted, everything else untouched.`+(globalThis._spcPlateNote||"")+`\n`+(p1s?`Print profile "Figure 0.2 nozzle HQ" written in (P1S, 0.2 nozzle, 0.08 mm layers). `:`The project's own printer and preset are kept. `)+`Your standard is written in: 4 walls, 0.8 mm top shell, no flushing into infill, no raft, outer brim, supports in filament ${globalThis._spcSupportSlot}. Open the file and accept the project settings.\n`+
       fils.map((f,i)=>`Filament ${i+1}: ${f.keep?"(already in project) "+f.hex:C.fname(f)+" "+f.hex}`).join("\n"));
     /* pieces that got no paint print whole in the filament the project gives them (often filament 1): say so */
     const bare=[...new Set(S.parts.filter((p,pi)=>pi!==S.figPart&&!list.includes(p)).map(p=>p.name.replace(/\.stl$/i,"")))];
@@ -14553,6 +14573,36 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
               for(const t of U)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=cur;n2++;}nu++;}
             if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}}
     dbg.allRoles=[...roles.values()];
+    /* ---- accents (from the owner's edits to a finished figure) ---- */
+    {const labR=k=>C.lab(...S.regions[k].rgb),chr=l=>Math.hypot(l[1],l[2]);
+      const share=(faces)=>{const m=new Map();let tot=0;for(const [o,mask] of faces)for(let t=0;t<mask.length;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;m.set(l,(m.get(l)||0)+A[o+t]);tot+=A[o+t];}
+        let k=-1,v=0;for(const [x,y] of m)if(y>v){v=y;k=x;}return {maj:k,share:tot?v/tot:0,tot,m};};
+      /* a cuff is part of its glove: where the glove below wears a paint of its own and the ring above it still wears the suit's,
+         the ring takes the glove's paint. A ring already in a third paint is trim and keeps it */
+      if(!window._spcNoCuff&&suit>=0)for(const J of jobs){const m=J.masks;if(!m||!m.band||!m.below||!/arm|leg|calf|shin/i.test(J.name))continue;const o=J.o,n=J.n;
+        const g=share([[o,m.below]]),b=share([[o,m.band]]);if(g.maj<0||g.maj===suit||g.share<0.6||b.maj!==suit||b.tot<0.5)continue;
+        let n2=0;for(let t=0;t<n;t++)if(m.band[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=g.maj;n2++;}
+        if(n2)rt.push(['cuff','takes the glove or boot paint',J.name,n2]);}
+      /* a belt whose own color is a pale tint with no filament near it (a model's washed-out pink for a purple belt) matches the
+         gloves, as accents on these figures do; failing gloves of their own color, the boots */
+      if(!window._spcNoBeltAccent&&suit>=0){const rb=roles.get('belt'),rg=roles.get('boots and gloves');
+        if(rb&&rg){const isArm=o=>{const J=jobs.find(j=>j.o===o);return !!J&&/(^|[^a-z])arm([^a-z]|$)/i.test(J.name);};
+          let G=share(rg.faces.filter(x=>isArm(x[0])));if(G.maj<0||G.maj===suit||G.share<0.6)G=share(rg.faces.filter(x=>!isArm(x[0])));
+          const B=share(rb.faces);
+          if(B.maj>=0&&G.maj>=0&&B.maj!==G.maj&&B.maj!==suit&&G.maj!==suit&&G.share>=0.6){const lb=labR(B.maj),lg=labR(G.maj);
+            let figA=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj&&!hid[i])figA+=A[i];
+            let near=Infinity;for(const f of C.PAL){if(!f||!f.hex||f.owned===false)continue;const d=C.dE(lb,C.labHex(f.hex));if(d<near)near=d;}
+            rt.push(['belt','accent test',lb.map(Math.round),lg.map(Math.round),+near.toFixed(1),+((B.m.get(B.maj)||0)/Math.max(1e-9,figA)).toFixed(2)]);
+            if(lb[0]>=60&&chr(lb)<=25&&chr(lg)>15&&(B.m.get(B.maj)||0)>=0.7*figA&&near>12){let n2=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj){S.label[i]=G.maj;n2++;}
+              for(const [o,mask] of rb.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=G.maj;n2++;}
+              rt.push(['belt','takes the gloves\' paint',n2]);}}}}
+      /* eyes under a mask: the sculpted eyes of a head, where they wear a mask's color (not skin, not hair), are white */
+      if(!window._spcNoMaskEyes){const re=roles.get('eyes');if(re)for(const [o,mask] of re.faces){const e=share([[o,mask]]);if(e.maj<0||e.tot<0.3)continue;const R=S.regions[e.maj];
+          if(!R||R.skin||R.hair||R.eye||e.maj===S.skinReg||chr(labR(e.maj))<=15)continue;
+          let W=-1;for(let k=0;k<S.regions.length;k++){const r=S.regions[k];if(!r||!r.rgb)continue;const l=labR(k);if(l[0]>85&&chr(l)<10){W=k;break;}}
+          if(W<0){W=S.regions.length;S.regions.push({id:W,rgb:[0.98,0.98,0.96],fil:-1,area:0,dE:0,patch:false,role:'eyes',eye:true});}
+          let n2=0;for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===e.maj){S.label[o+t]=W;n2++;}
+          rt.push(['eyes','white under the mask',+e.tot.toFixed(1),n2]);}}}
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];
   /* the panel lists what this figure has: the lines and patches read off every piece, and a figure-type role (bands,
