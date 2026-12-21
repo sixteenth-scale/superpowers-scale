@@ -4154,6 +4154,10 @@ function renderRegions(){
   if(typeof renderRoles==="function")renderRoles();
   const box=q("spcRegions");
   if(!S.regions.length||!S.label){box.innerHTML="";return;}
+  /* the filaments on the figure, for the choice of support filament */
+  {const sel=q("spcSupFil");if(sel){const cur=sel.value,seen=new Set(),ops=['<option value="-1">main color</option>'];
+    [...S.regions].filter(r=>r.area>0&&C.PAL[r.fil]).sort((x,y)=>y.area-x.area).forEach(r=>{if(seen.has(r.fil))return;seen.add(r.fil);ops.push(`<option value="${r.fil}">${esc(C.fname(C.PAL[r.fil]))}</option>`);});
+    sel.innerHTML=ops.join("");if([...sel.options].some(o=>o.value===cur))sel.value=cur;}}
   const tot=S.regions.reduce((s,r)=>s+r.area,0)||1, PL=palLab();
   box.innerHTML=S.regions.map((r,i)=>{ if(r.area<=0)return "";
     const l=C.lab(...r.rgb), order=C.PAL.map((f,j)=>[j,C.dE(l,PL[j])]).sort((a,b)=>a[1]-b[1]);
@@ -4284,10 +4288,13 @@ q("spcSave").onclick=async()=>{
       if(miss){fillUnlabeled([pi]);const cnt=new Map();for(let i=0;i<n;i++){const L=S.label[o+i];if(L>=0)cnt.set(L,(cnt.get(L)||0)+1);}let top=0,tv=-1;for(const [L,v] of cnt)if(v>tv){tv=v;top=L;}for(let i=0;i<n;i++)if(S.label[o+i]<0)S.label[o+i]=top;}
       const st=new Uint8Array(n);for(let i=0;i<n;i++)st[i]=slot.get(S.regions[S.label[o+i]].fil);list.push(p);states.push(st);});
     if(!list.length)throw new Error("Nothing colored to save yet.");
+    /* supports print in one filament: the one picked, else the figure's main color */
+    {const pick=q("spcSupFil")?+q("spcSupFil").value:-1;globalThis._spcSupportSlot=(pick>=0&&slot.has(pick))?slot.get(pick):(order.length?slot.get(order[0]):0);}
+    const p1s=/P1S|P1P/i.test(String((ps0&&(ps0.printer_model||""))||"")+" "+String((ps0&&(ps0.printer_settings_id||""))||""));
     const blob=await C.save3MF({project:S.project,parts:list},fils,states);
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=S.targetName.replace(/\.\w+$/,"").replace(/_color$/,"")+"_color.3mf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-    log(`Saved ${a.download} — ${list.length} piece${list.length>1?"s":""} painted, everything else untouched.`+(globalThis._spcPlateNote||"")+`\nPrint profile "Figure 0.2 nozzle HQ" written in (0.2 nozzle, 0.08 mm layers, organic supports, 3-layer raft): open the file and accept the project settings.\n`+
+    log(`Saved ${a.download} — ${list.length} piece${list.length>1?"s":""} painted, everything else untouched.`+(globalThis._spcPlateNote||"")+`\n`+(p1s?`Print profile "Figure 0.2 nozzle HQ" written in (P1S, 0.2 nozzle, 0.08 mm layers). `:`The project's own printer and preset are kept. `)+`Your standard is written in: 4 walls, 0.8 mm top shell, no flushing into infill, no raft, outer brim, supports in filament ${globalThis._spcSupportSlot}. Open the file and accept the project settings.\n`+
       fils.map((f,i)=>`Filament ${i+1}: ${f.keep?"(already in project) "+f.hex:C.fname(f)+" "+f.hex}`).join("\n"));
     /* pieces that got no paint print whole in the filament the project gives them (often filament 1): say so */
     const bare=[...new Set(S.parts.filter((p,pi)=>pi!==S.figPart&&!list.includes(p)).map(p=>p.name.replace(/\.stl$/i,"")))];

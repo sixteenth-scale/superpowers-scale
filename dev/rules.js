@@ -568,6 +568,43 @@ async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(win
               for(const t of U)if(!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=cur;n2++;}nu++;}
             if(nu)rt.push(['helmet','patch the photos show in the helmet color',J.name,nu,n2]);}}}}}}
     dbg.allRoles=[...roles.values()];
+    /* ---- accents (from the owner's edits to a finished figure) ---- */
+    {const labR=k=>C.lab(...S.regions[k].rgb),chr=l=>Math.hypot(l[1],l[2]);
+      const share=(faces)=>{const m=new Map();let tot=0;for(const [o,mask] of faces)for(let t=0;t<mask.length;t++){if(!mask[t]||hid[o+t])continue;const l=S.label[o+t];if(l<0)continue;m.set(l,(m.get(l)||0)+A[o+t]);tot+=A[o+t];}
+        let k=-1,v=0;for(const [x,y] of m)if(y>v){v=y;k=x;}return {maj:k,share:tot?v/tot:0,tot,m};};
+      /* (tried and withdrawn: giving a suit-colored cuff ring the glove's paint. Scored against two hand-painted figures it was
+         wrong on both — the owner's own cuff edits were a 0.3 mm shift of the line, not a recolored ring) */
+      /* a belt whose own color is a pale tint with no filament near it (a model's washed-out pink for a purple belt) matches the
+         gloves, as accents on these figures do; failing gloves of their own color, the boots */
+      if(!window._spcNoBeltAccent&&suit>=0){const rb=roles.get('belt'),rg=roles.get('boots and gloves');
+        if(rb&&rg){const isArm=o=>{const J=jobs.find(j=>j.o===o);return !!J&&/(^|[^a-z])arm([^a-z]|$)/i.test(J.name);};
+          let G=share(rg.faces.filter(x=>isArm(x[0])));if(G.maj<0||G.maj===suit||G.share<0.6)G=share(rg.faces.filter(x=>!isArm(x[0])));
+          const B=share(rb.faces);
+          if(B.maj>=0&&G.maj>=0&&B.maj!==G.maj&&B.maj!==suit&&G.maj!==suit&&G.share>=0.6){const lb=labR(B.maj),lg=labR(G.maj);
+            let figA=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj&&!hid[i])figA+=A[i];
+            let near=Infinity;for(const f of C.PAL){if(!f||!f.hex||f.owned===false)continue;const d=C.dE(lb,C.labHex(f.hex));if(d<near)near=d;}
+            rt.push(['belt','accent test',lb.map(Math.round),lg.map(Math.round),+near.toFixed(1),+((B.m.get(B.maj)||0)/Math.max(1e-9,figA)).toFixed(2)]);
+            if(lb[0]>=60&&chr(lb)<=25&&chr(lg)>15&&(B.m.get(B.maj)||0)>=0.7*figA&&near>12){let n2=0;for(let i=0;i<S.nFaces;i++)if(S.label[i]===B.maj){S.label[i]=G.maj;n2++;}
+              for(const [o,mask] of rb.faces)for(let t=0;t<mask.length;t++)if(mask[t]&&S.label[o+t]===suit&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=G.maj;n2++;}
+              rt.push(['belt','takes the gloves\' paint',n2]);}}}}
+      /* eyes under a mask: a mask across a face (a patch of a real color that is neither skin nor hair) covers two eyes: a pair
+         of small pale patches the model shows inside it, alike in size and a few millimetres apart. They are white */
+      if(!window._spcNoMaskEyes)for(const J of jobs){if(!/head/i.test(J.name))continue;const o=J.o,n=J.n,nb=S.nb[J.pi];const ar=new Map();
+        for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+A[o+t]);}let g=null,h7=null;
+        for(const [X,aX] of ar){const R=S.regions[X];if(!R||R.skin||R.hair||R.crown||R.eye||X===S.skinReg||aX<10||aX>200||chr(labR(X))<=15)continue;
+          /* (measured on a hand-painted head: masked eyes are not sculpted as bumps, so the sculpt cannot place them. The model's own
+             colors can: two small pale patches inside the mask. Where the model paints the mask plain, there is nothing to go by
+             and the eyes are left to the owner) */
+          if(!S.raw||!S.colored)continue;g=g||pieceGeo(J.pi,null);
+          const bump=new Uint8Array(n);for(let t=0;t<n;t++){const i=o+t;if(hid[i]||S.label[i]!==X)continue;const l=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);bump[t]=l[0]>75&&Math.hypot(l[1],l[2])<15?1:0;}
+          const [lab,arr]=RULES.comps(g,nb,A,o,bump),cs=[];for(let k=0;k<arr.length;k++){if(arr[k]<0.8||arr[k]>9)continue;const c=[0,0,0];let w=0;for(let t=0;t<n;t++)if(lab[t]===k){for(let j=0;j<3;j++)c[j]+=g.c[t*3+j]*A[o+t];w+=A[o+t];}cs.push({k,a:arr[k],c:c.map(x=>x/w)});}
+          let best=null;for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const d=Math.hypot(cs[i].c[0]-cs[j].c[0],cs[i].c[1]-cs[j].c[1],cs[i].c[2]-cs[j].c[2]),ra=Math.max(cs[i].a,cs[j].a)/Math.min(cs[i].a,cs[j].a);
+            if(d<2.5||d>10||ra>2.2)continue;const sc=cs[i].a+cs[j].a;if(!best||sc>best.sc)best={sc,i,j,d};}
+          rt.push(['eyes','pale patches in the mask',J.name,cs.map(x=>+x.a.toFixed(1)).join(' '),best?+best.d.toFixed(1):null]);if(!best)continue;
+          let W=-1;for(let k=0;k<S.regions.length;k++){const r=S.regions[k];if(!r||!r.rgb||!(r.area>0))continue;const l=labR(k);if(l[0]>85&&chr(l)<10){W=k;break;}}
+          if(W<0){W=S.regions.length;S.regions.push({id:W,rgb:[0.98,0.98,0.96],fil:-1,area:0,dE:0,patch:false,role:'eyes',eye:true});}
+          let n2=0;for(let t=0;t<n;t++)if(lab[t]===cs[best.i].k||lab[t]===cs[best.j].k){S.label[o+t]=W;if(S.keep)S.keep[o+t]=0;n2++;}
+          rt.push(['eyes','white under the mask',J.name,+best.sc.toFixed(1),n2]);}}}
     dbg.roleTrue=rt;}catch(e){console.warn('roleTrue',e);dbg.roleTrue=String(e&&e.message||e);}}
   for(const r of roles.values())for(const [o,mask] of r.faces)for(let t=0;t<mask.length;t++)if(mask[t])r.area+=A[o+t];
   /* the panel lists what this figure has: the lines and patches read off every piece, and a figure-type role (bands,
