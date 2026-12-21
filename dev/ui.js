@@ -3477,10 +3477,49 @@ function groundFill(active,gnd){
     for(let t=0;t<n;t++)if(gnd[o+t])S.label[o+t]=b;}
 }
 /* ---------- the photos ---------- */
+/* the figure cut out of a photo whose backdrop is not one color. Returns null when the border IS one color (the plain
+   backdrop is handled as before); otherwise the figure's box, and with full its mask */
+function busyCut(im,W,H,full){const N=W*H,L=new Float32Array(N*3);
+  {const T=new Float32Array(N*3);for(let i=0;i<N;i++){const l=C.lab(im[i*4]/255,im[i*4+1]/255,im[i*4+2]/255);T[i*3]=l[0];T[i*3+1]=l[1];T[i*3+2]=l[2];}
+    /* a 5x5 blur: the grain of stone and the speckle of a print are not colors */
+    const R=2,A=new Float32Array(N*3);for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;for(let i=-R;i<=R;i++){const xx=x+i;if(xx<0||xx>=W)continue;const o=(y*W+xx)*3;a+=T[o];b+=T[o+1];c+=T[o+2];m++;}const o=(y*W+x)*3;A[o]=a/m;A[o+1]=b/m;A[o+2]=c/m;}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;for(let i=-R;i<=R;i++){const yy=y+i;if(yy<0||yy>=H)continue;const o=(yy*W+x)*3;a+=A[o];b+=A[o+1];c+=A[o+2];m++;}const o=(y*W+x)*3;L[o]=a/m;L[o+1]=b/m;L[o+2]=c/m;}}
+  const bw=Math.max(4,Math.round(W/40)),B=[];for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(x<bw||x>=W-bw||y<bw||y>=H-bw)B.push(y*W+x);
+  /* one backdrop color? */
+  if(!full){const med=[0,1,2].map(k=>{const a=B.map(j=>L[j*3+k]).sort((p,q)=>p-q);return a[a.length>>1];});let nn=0;for(const j of B)if(Math.hypot(L[j*3]-med[0],L[j*3+1]-med[1],L[j*3+2]-med[2])<=14)nn++;if(nn>=0.93*B.length)return null;}
+  /* the border's colors: k-means, seeded farthest-first */
+  const K=10,cen=[[L[B[0]*3],L[B[0]*3+1],L[B[0]*3+2]]];const dmin=new Float32Array(B.length).fill(1e9);
+  while(cen.length<K){const c=cen[cen.length-1];let bi=0,bd=-1;for(let i=0;i<B.length;i++){const j=B[i],d=(L[j*3]-c[0])**2+(L[j*3+1]-c[1])**2+(L[j*3+2]-c[2])**2;if(d<dmin[i])dmin[i]=d;if(dmin[i]>bd){bd=dmin[i];bi=i;}}if(bd<9)break;const j=B[bi];cen.push([L[j*3],L[j*3+1],L[j*3+2]]);}
+  for(let it=0;it<8;it++){const s=cen.map(()=>[0,0,0,0]);for(const j of B){let b=0,bd=1e9;for(let c=0;c<cen.length;c++){const d=(L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2;if(d<bd){bd=d;b=c;}}s[b][0]+=L[j*3];s[b][1]+=L[j*3+1];s[b][2]+=L[j*3+2];s[b][3]++;}
+    s.forEach((q,c)=>{if(q[3])cen[c]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]];});}
+  const near=new Uint8Array(N);for(let j=0;j<N;j++){for(let c=0;c<cen.length;c++){if((L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2<81){near[j]=1;break;}}}
+  const bg=new Uint8Array(N),st=[];const push=j=>{if(!bg[j]&&near[j]){bg[j]=1;st.push(j);}};
+  for(let x=0;x<W;x++){push(x);push((H-1)*W+x);}for(let y=0;y<H;y++){push(y*W);push(y*W+W-1);}
+  while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push(j-1);if(x<W-1)push(j+1);if(y>0)push(j-W);if(y<H-1)push(j+W);}
+  /* what is left, less whatever hangs on by a thread (a crumb on the counter touching a boot): eroded, the largest piece kept, grown back */
+  const r=Math.max(1,Math.round(H/400)),er=new Uint8Array(N);
+  for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(bg[j])continue;let ok=1;for(let dy=-r;dy<=r&&ok;dy++)for(let dx=-r;dx<=r;dx++)if(bg[j+dy*W+dx]){ok=0;break;}er[j]=ok;}
+  const lab=new Int32Array(N);let best=0,bn=0,nl=0;for(let j0=0;j0<N;j0++){if(!er[j0]||lab[j0])continue;nl++;let n=0;lab[j0]=nl;st.push(j0);
+    while(st.length){const j=st.pop(),x=j%W;n++;for(const k of [j-1,j+1,j-W,j+W]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===W-1))continue;if(er[k]&&!lab[k]){lab[k]=nl;st.push(k);}}}
+    if(n>bn){bn=n;best=nl;}}
+  if(!bn)return null;
+  const fg=new Uint8Array(N);let x0=W,x1=0,y0=H,y1=0;
+  for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(lab[j]!==best)continue;for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const k=j+dy*W+dx;if(!bg[k])fg[k]=1;}if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  /* holes in the figure the backdrop could not reach (white paint the color of the counter) are figure: bg is border-joined only */
+  return {x0:x0-r,y0:y0-r,x1:x1+r,y1:y1+r,fg:full?fg:null};}
 async function readPhoto(file){
   S.photoC=S.photoC||new Map();if(S.photoC.has(file))return S.photoC.get(file);
-  const bmp=await createImageBitmap(file),sc=Math.min(1,1100/bmp.height),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
-  const cv=new OffscreenCanvas(W,H),cx=cv.getContext("2d");cx.drawImage(bmp,0,0,W,H);const im=cx.getImageData(0,0,W,H).data;
+  const bmp=await createImageBitmap(file);let crop=null,busy=null;
+  /* a figure photographed where it stands (a counter, a wall behind it) has no single backdrop color. Then the backdrop is
+     every color found round the photo's border, the figure is the largest thing that is none of them, and the photo is
+     read again closer in, on the figure alone, so a small figure in a big photo is not read at a fraction of its detail */
+  if(!window._spcNoBusy){const sc0=Math.min(1,700/bmp.height),W0=Math.round(bmp.width*sc0),H0=Math.round(bmp.height*sc0);
+    const c0=new OffscreenCanvas(W0,H0),x0c=c0.getContext("2d");x0c.drawImage(bmp,0,0,W0,H0);const r=busyCut(x0c.getImageData(0,0,W0,H0).data,W0,H0);
+    if(r){busy=true;const m=0.05*Math.max(r.x1-r.x0,r.y1-r.y0)+4;crop=[Math.max(0,(r.x0-m)/sc0),Math.max(0,(r.y0-m)/sc0),Math.min(bmp.width,(r.x1+m)/sc0),Math.min(bmp.height,(r.y1+m)/sc0)];}}
+  const sw=crop?crop[2]-crop[0]:bmp.width,sh=crop?crop[3]-crop[1]:bmp.height;
+  const sc=Math.min(1,1100/sh),W=Math.round(sw*sc),H=Math.round(sh*sc);
+  const cv=new OffscreenCanvas(W,H),cx=cv.getContext("2d");if(crop)cx.drawImage(bmp,crop[0],crop[1],sw,sh,0,0,W,H);else cx.drawImage(bmp,0,0,W,H);const im=cx.getImageData(0,0,W,H).data;
+  const cut=busy?busyCut(im,W,H,true):null;
   const L0=new Float32Array(W*H*3);for(let i=0;i<W*H;i++){const l=C.lab(im[i*4]/255,im[i*4+1]/255,im[i*4+2]/255);L0[i*3]=l[0];L0[i*3+1]=l[1];L0[i*3+2]=l[2];}
   const L=new Float32Array(W*H*3),edge=new Float32Array(W*H);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;
@@ -3494,7 +3533,8 @@ async function readPhoto(file){
   const bg=bs.map(a=>a.sort((p,q)=>p-q)[a.length>>1]);
   const fg=new Uint8Array(W*H),rows=new Int32Array(H),cols=new Int32Array(W);
   /* background is backdrop-colored AND joined to the photo's border: white paint inside the figure is figure */
-  {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
+  if(cut&&cut.fg){for(let j=0;j<W*H;j++)if(cut.fg[j]){fg[j]=1;rows[(j/W)|0]++;cols[j%W]++;}}
+  else {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
    const push2=j=>{if(!bgm[j]&&near(j)){bgm[j]=1;st.push(j);}};
    for(let x=0;x<W;x++){push2(x);push2((H-1)*W+x);}for(let y=0;y<H;y++){push2(y*W);push2(y*W+W-1);}
    while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push2(j-1);if(x<W-1)push2(j+1);if(y>0)push2(j-W);if(y<H-1)push2(j+W);}
