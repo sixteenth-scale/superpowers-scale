@@ -20,7 +20,7 @@ blocks = {
     "css": ("/*<spc-css>*/", "/*</spc-css>*/", (dev / "color.css").read_text(encoding="utf-8")),
     "html": ("<!--<spc-html>-->", "<!--</spc-html>-->", (dev / "color.html").read_text(encoding="utf-8")),
     "js": ("/*<spc-js>*/", "/*</spc-js>*/",
-           (dev / "color.js").read_text(encoding="utf-8") + "\n" + ui_with_rules()
+           (dev / "color.js").read_text(encoding="utf-8") + "\n" + (dev / "assemble.js").read_text(encoding="utf-8") + "\n" + ui_with_rules()
            + "\n" + (dev / "filaments.js").read_text(encoding="utf-8") + "\n" + (dev / "finder.js").read_text(encoding="utf-8")),
 }
 

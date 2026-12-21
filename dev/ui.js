@@ -124,7 +124,7 @@ function ready(){
 /* ---------- set up target: geometry, viewer, existing paint ---------- */
 function setupTarget(){
   const t=S.target; S.parts=t.parts; S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
-  S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;
+  S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;S.asm=null;
   const nPl=new Set(t.parts.map(p=>p.plate||0)).size;
   S.on=nPl>1?new Set():new Set(t.parts.map((_,i)=>i));S.figPart=-1;S.isolate=-1;
   /* a piece named like the project is the whole figure, already in the file */
@@ -237,7 +237,22 @@ async function run(){S.patterned=false;
   /* figure: box 2, or the model itself */
   var active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
   if(!active.length)throw new Error("No pieces are ticked to color.");
-  let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
+  /* photos, no colored model, no one-piece figure, and the pieces lying on the plate: they are put together as the figure by
+     their own connectors (assemble.js), and from here on sit assembled */
+  if(!S.colored&&S.images.length&&!S.figure&&S.figPart<0&&!window._spcUseMeshy&&active.length>1&&!window._spcNoAssemble){
+    let z0=Infinity;const zs=active.map(i=>{const p=S.parts[i],v=C.xf(p.M,p.m.v);let m=Infinity;for(let k=2;k<v.length;k+=3)if(v[k]<m)m=v[k];z0=Math.min(z0,m);return m;});
+    if(zs.filter(z=>z<z0+1.5).length>active.length*0.6){logS("No one-piece figure: putting the pieces together by their pegs and sockets…");await tick();await new Promise(r=>setTimeout(r,30));
+      const r=spcAssemble(active.map(i=>({name:S.parts[i].name,v:(S.parts[i].m0||S.parts[i].m).v,f:(S.parts[i].m0||S.parts[i].m).f,M:S.parts[i].M})));
+      (window._spcDbg=window._spcDbg||{}).assemble=r.notes;
+      if(!r.ok)throw new Error("The pieces are laid out on the plate and could not be put together as the figure ("+r.notes[r.notes.length-1]+"). Add the one-piece sculpt the figure was parted from (box 2).");
+      const out=new Set(),vo=new Map();active.forEach((pi,k)=>{const p=S.parts[pi];if(r.T[k]){p.Mplate=p.M;p.M=r.T[k];if(r.variantOf[k]>=0)vo.set(pi,active[r.variantOf[k]]);}else out.add(pi);});
+      S.asm={out:[...out],variantOf:[...vo]};rebuildIndex();showViewer(false);
+      const nm=i=>S.parts[i].name.replace(/\.stl$/i,"");
+      log(`Put together from the plate: ${active.length-out.size} pieces.`+(vo.size?` Second versions of a part (${[...vo.keys()].map(nm).join(", ")}) are painted like the first.`:"")+(out.size?` Left as they are: ${[...out].map(nm).join(", ")}.`:""));}}
+  /* what the assembly left out (pins, a loose accessory) is not colored from the photos; a second version of a part is colored, but is not part of the figure the photos are laid on */
+  var asmVar=new Map(S.asm?S.asm.variantOf:[]);
+  if(S.asm&&S.asm.out.length){const o=new Set(S.asm.out);active=active.filter(i=>!o.has(i));}
+  let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.filter(i=>!asmVar.has(i)).map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
@@ -2726,7 +2741,7 @@ function hiddenToAreas(active,hid){let on=0,off=0;
    the leg, the top of a boot, a sleeve edge) is a ring of strongly bent faces; a minimum cut through a wide band
    around the current border, where cutting along bent faces is almost free and cutting smooth surface is dear,
    lands the border on that ring if there is one, or on the shortest smooth line if there isn't */
-window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;}};
+window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;},get readPhoto(){return readPhoto;},get figView(){return figView;},get figViewSide(){return figViewSide;}};
 /* Where the color lines sit on the sculpt. A crease is an edge whose faces turn 15 degrees or more; it is a groove when
    the neighbor's center rises above this face's plane. Counted on faces people see. */
 function lineScore(active,hid){let tot=0,on=0,gr=0;const per={};
@@ -3491,7 +3506,10 @@ function busyCut(im,W,H,full){const N=W*H,L=new Float32Array(N*3);
   const K=10,cen=[[L[B[0]*3],L[B[0]*3+1],L[B[0]*3+2]]];const dmin=new Float32Array(B.length).fill(1e9);
   while(cen.length<K){const c=cen[cen.length-1];let bi=0,bd=-1;for(let i=0;i<B.length;i++){const j=B[i],d=(L[j*3]-c[0])**2+(L[j*3+1]-c[1])**2+(L[j*3+2]-c[2])**2;if(d<dmin[i])dmin[i]=d;if(dmin[i]>bd){bd=dmin[i];bi=i;}}if(bd<9)break;const j=B[bi];cen.push([L[j*3],L[j*3+1],L[j*3+2]]);}
   for(let it=0;it<8;it++){const s=cen.map(()=>[0,0,0,0]);for(const j of B){let b=0,bd=1e9;for(let c=0;c<cen.length;c++){const d=(L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2;if(d<bd){bd=d;b=c;}}s[b][0]+=L[j*3];s[b][1]+=L[j*3+1];s[b][2]+=L[j*3+2];s[b][3]++;}
-    s.forEach((q,c)=>{if(q[3])cen[c]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]];});}
+    s.forEach((q,c)=>{if(q[3])cen[c]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]];cen[c].n=q[3];});}
+  /* a color only a few border pixels have (a dark crumb on the counter) is not the backdrop: kept, it would let the backdrop run
+     into every dark part of the figure */
+  {const keep=cen.filter(c=>(c.n||0)>=0.02*B.length);if(keep.length){cen.length=0;cen.push(...keep);}}
   const near=new Uint8Array(N);for(let j=0;j<N;j++){for(let c=0;c<cen.length;c++){if((L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2<81){near[j]=1;break;}}}
   const bg=new Uint8Array(N),st=[];const push=j=>{if(!bg[j]&&near[j]){bg[j]=1;st.push(j);}};
   for(let x=0;x<W;x++){push(x);push((H-1)*W+x);}for(let y=0;y<H;y++){push(y*W);push(y*W+W-1);}
@@ -3505,7 +3523,12 @@ function busyCut(im,W,H,full){const N=W*H,L=new Float32Array(N*3);
   if(!bn)return null;
   const fg=new Uint8Array(N);let x0=W,x1=0,y0=H,y1=0;
   for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(lab[j]!==best)continue;for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const k=j+dy*W+dx;if(!bg[k])fg[k]=1;}if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
-  /* holes in the figure the backdrop could not reach (white paint the color of the counter) are figure: bg is border-joined only */
+  /* backdrop seen through the figure (between the legs, inside a bent arm) is cut off from the border, so the flood never got
+     there: a backdrop-colored patch enclosed by the figure is a hole when it is big (over 0.4% of the figure). A small one may
+     as well be paint the color of the counter, and stays figure */
+  if(full){let na=0;for(let j=0;j<N;j++)if(fg[j])na++;const seen=new Uint8Array(N);
+    for(let j0=0;j0<N;j0++){if(!fg[j0]||!near[j0]||seen[j0])continue;const comp=[j0];seen[j0]=1;for(let h=0;h<comp.length;h++){const j=comp[h],x=j%W;for(const k of [j-1,j+1,j-W,j+W]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===W-1))continue;if(fg[k]&&near[k]&&!seen[k]){seen[k]=1;comp.push(k);}}}
+      if(comp.length>=0.004*na)for(const j of comp)fg[j]=0;}}
   return {x0:x0-r,y0:y0-r,x1:x1+r,y1:y1+r,fg:full?fg:null};}
 async function readPhoto(file){
   S.photoC=S.photoC||new Map();if(S.photoC.has(file))return S.photoC.get(file);
@@ -3546,7 +3569,7 @@ async function readPhoto(file){
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const j=y*W+x;dt[j]=Math.min(dt[j],dt[j-1]+3,dt[j-W]+3,dt[j-W-1]+4,dt[j-W+1]+4);}
   for(let y=H-2;y>0;y--)for(let x=W-2;x>0;x--){const j=y*W+x;dt[j]=Math.min(dt[j],dt[j+1]+3,dt[j+W]+3,dt[j+W+1]+4,dt[j+W-1]+4);}
   for(let j=0;j<W*H;j++)dt[j]/=3;
-  const ph={W,H,L,edge,fg,dt,box:[x0,y0,x1,y1],name:file.name,rgb:Uint8Array.from(im.filter((_,k)=>k%4!==3))};S.photoC.set(file,ph);return ph;
+  const ph={W,H,L,edge,fg,dt,box:[x0,y0,x1,y1],name:file.name,casual:!!busy,rgb:Uint8Array.from(im.filter((_,k)=>k%4!==3))};S.photoC.set(file,ph);return ph;
 }
 /* the paints, read off the photos: the figure's pixels (not edges, not the backdrop) grouped by color.
    A darker twin of a color is its shadow, a paler one its shine: both fold into it */
@@ -3608,6 +3631,37 @@ async function photoPalette(files){
   out.classify=(l0,l1,l2)=>{let b=0,bd=Infinity;for(let c=0;c<cents.length;c++){const d=(l0-cents[c][0])**2+(l1-cents[c][1])**2+(l2-cents[c][2])**2;if(d<bd){bd=d;b=c;}}return parent[b];};
   return out;
 }
+/* A photo taken by hand is not the flat, level view the figure's own outline is: the phone looks down a little, stands a hand's
+   width away, is turned a few degrees. So for such a photo the camera is found: where it stood (how far round, how high, how
+   near, how tilted) so that the figure seen from there has the photo's outline. The figure is then re-drawn as that camera
+   saw it, and everything that lays photo on figure works on the re-drawn one as it does on a level view.
+   cam: az degrees round from the front (0 front, 180 back, 90 from her left), th degrees above level, R distance (Infinity: far), roll */
+function camAxes(cam){const a=cam.az*Math.PI/180,t=cam.th*Math.PI/180,dir=[Math.sin(a)*Math.cos(t),-Math.cos(a)*Math.cos(t),Math.sin(t)],f=[-dir[0],-dir[1],-dir[2]];
+  let r=[f[1],-f[0],0];const l=Math.hypot(r[0],r[1])||1;r=[r[0]/l,r[1]/l,0];const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  const ro=(cam.roll||0)*Math.PI/180,c=Math.cos(ro),s=Math.sin(ro);return {dir,r:[c*r[0]+s*u[0],c*r[1]+s*u[1],c*r[2]+s*u[2]],u:[-s*r[0]+c*u[0],-s*r[1]+c*u[1],-s*r[2]+c*u[2]]};}
+/* points as the camera sees them: [across, depth (nearer is smaller), up] in the figure's own millimetres at its middle */
+function camWarpPts(cam,ctr,v){const {dir,r,u}=camAxes(cam),o=new Float32Array(v.length),R=cam.R;
+  for(let i=0;i<v.length;i+=3){const x=v[i]-ctr[0],y=v[i+1]-ctr[1],z=v[i+2]-ctr[2],d=x*dir[0]+y*dir[1]+z*dir[2],k=isFinite(R)?R/Math.max(1,R-d):1;
+    o[i]=(x*r[0]+y*r[1]+z*r[2])*k;o[i+1]=-d;o[i+2]=(x*u[0]+y*u[1]+z*u[2])*k;}return o;}
+function camWarpNrm(cam,fn){const {dir,r,u}=camAxes(cam),o=new Float32Array(fn.length);for(let i=0;i<fn.length;i+=3){const x=fn[i],y=fn[i+1],z=fn[i+2];o[i]=x*r[0]+y*r[1]+z*r[2];o[i+1]=-(x*dir[0]+y*dir[1]+z*dir[2]);o[i+2]=x*u[0]+y*u[1]+z*u[2];}return o;}
+/* the camera for a photo, looking from about az: the one whose view of the figure overlaps the photo's cut-out most */
+function camFit(ph,pts,ctr,az){const GH=150,GW=150,[px0,py0,px1,py1]=ph.box,ps=(py1-py0)/GH,pcx=(px0+px1)/2,pm=new Uint8Array(GW*GH);let pn=0;
+  for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++){const x=Math.round(pcx+(gx-GW/2)*ps),y=Math.round(py0+(gy+0.5)*ps);if(x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x]){pm[gy*GW+gx]=1;pn++;}}
+  let H=0;{let z0=Infinity,z1=-Infinity;for(let i=2;i<pts.length;i+=3){if(pts[i]<z0)z0=pts[i];if(pts[i]>z1)z1=pts[i];}H=z1-z0;}
+  const fm=new Uint8Array(GW*GH);
+  const iou=cam=>{const w=camWarpPts(cam,ctr,pts);let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;for(let i=0;i<w.length;i+=3){if(w[i]<u0)u0=w[i];if(w[i]>u1)u1=w[i];if(w[i+2]<v0)v0=w[i+2];if(w[i+2]>v1)v1=w[i+2];}
+    const k=GH/(v1-v0),uc=(u0+u1)/2;fm.fill(0);for(let i=0;i<w.length;i+=3){const gx=Math.round((w[i]-uc)*k+GW/2),gy=Math.round((v1-w[i+2])*k-0.5);if(gx<1||gy<0||gx>=GW-1||gy>=GH)continue;const o=gy*GW+gx;fm[o]=1;fm[o-1]=1;fm[o+1]=1;}
+    let both=0,any=0;for(let i=0;i<GW*GH;i++){const a=fm[i],b=pm[i];if(a|b)any++;if(a&b)both++;}return any?both/any:0;};
+  let best=null;const tryC=c=>{const s=iou(c);if(!best||s>best.iou)best={...c,iou:s};};
+  for(const R of [Infinity,5*H,3*H,2*H])for(let th=0;th<=45;th+=7.5)for(let dl=-22.5;dl<=22.5;dl+=7.5)tryC({az:az+dl,th,R,roll:0});
+  for(let step=4;step>=0.5;step/=2){let moved=true,guard=0;while(moved&&guard++<8){moved=false;const b0=best.iou;
+      for(const [k,d] of [["th",step],["th",-step],["az",step],["az",-step],["roll",step/2],["roll",-step/2]]){const c={az:best.az,th:best.th,R:best.R,roll:best.roll};c[k]+=d;if(c.th<-5||c.th>60||Math.abs(c.roll)>10)continue;tryC(c);}
+      for(const R of [Infinity,8*H,5*H,4*H,3*H,2.5*H,2*H,1.6*H])if(R!==best.R)tryC({az:best.az,th:best.th,R,roll:best.roll});
+      if(best.iou>b0+1e-4)moved=true;}}
+  return best;}
+/* the figure and its pieces as that camera saw them, laid out as a level front view: figView and every face lookup then work unchanged */
+function camFrame(cam,ctr,fv,geos){const w=fv.map(({v,f})=>({v:camWarpPts(cam,ctr,v),f})),V=figView(w,-1);
+  return {V,geos:geos?geos.map(g=>({...g,c:camWarpPts(cam,ctr,g.c),fn:camWarpNrm(cam,g.fn),v:null})):null};}
 /* the figure seen from its side: camera on +x (d=1) or -x (d=-1). Same layout as figView, with y across */
 function figViewSide(fv,d){const sw=fv.map(({v,f})=>{const w=new Float32Array(v.length);for(let i=0;i<v.length;i+=3){w[i]=d*v[i+1];w[i+1]=-d*v[i];w[i+2]=v[i+2];}return {v:w,f};});
   /* in the swapped frame x across is d*y and the camera sits on -y: figView(.., -1) */
@@ -3633,9 +3687,37 @@ async function photoProject(files,fig,active,regM){
   const fv=fig.map(p=>({v:C.xf(p.M,p.m.v),f:p.m.f})),views={"-1":figView(fv,-1),"1":figView(fv,1)};
   const photos=[];for(const f of files.slice(0,6))photos.push(await readPhoto(f));
   const iF=photos.findIndex(ph=>/front/i.test(ph.name)),iB=photos.findIndex(ph=>/back|rear|behind/i.test(ph.name));
-  const use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
+  /* hand-held photos: the camera each was taken from (see camFit) */
+  const cctr=[0,0,0],cpts=(()=>{let n=0,b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];fv.forEach(({v})=>{n+=v.length/3;for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<b[k])b[k]=v[i+k];if(v[i+k]>b[3+k])b[3+k]=v[i+k];}});for(let k=0;k<3;k++)cctr[k]=(b[k]+b[3+k])/2;
+    const st=Math.max(1,Math.floor(n/45000)),o=[];fv.forEach(({v})=>{for(let i=0;i<v.length;i+=3*st)o.push(v[i],v[i+1],v[i+2]);});return Float32Array.from(o);})();
+  const fits=new Map(),fitOf=(pIdx,az)=>{const k=pIdx+":"+az;if(!fits.has(k))fits.set(k,camFit(photos[pIdx],cpts,cctr,az));return fits.get(k);};
+  const frames=new Map(),azOf=(axis,d)=>axis==="y"?(d<0?0:180):(d>0?90:-90);
+  const vwFor=(pIdx,axis,d)=>{if(!photos[pIdx].casual||window._spcNoCam)return viewOf(axis,d);const az=azOf(axis,d),k=pIdx+":"+az;
+    if(!frames.has(k)){const cam=fitOf(pIdx,az),fr=camFrame(cam,cctr,fv,geos);frames.set(k,{V:fr.V,geos:fr.geos,cam,h:(X,Y)=>X,dp:(X,Y)=>Y,cs:(g,t)=>-g.fn[t*3+1]});}return frames.get(k);};
+  let use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
   /* side photos (left / right in the name) come after front and back, which tell which side each one shows */
-  const sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
+  let sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
+  /* photos straight off a phone say nothing in their names. Then each photo's outline is laid on the figure's from the front, the
+     back and both sides, and it is the view it overlaps best. Front and back outlines are mirror images of each other: where the
+     figure is too even-sided for that to tell, the front is the photo with more going on in its top fifth (a face, not the back of a head) */
+  let sideKnown=null;
+  if(photos.length>1&&!photos.some(ph=>/front|back|rear|behind|left|right|side/i.test(ph.name))&&!window._spcNoAutoView){
+    const sv={"1":figViewSide(fv,1),"-1":figViewSide(fv,-1)};
+    const iou=(ph,V)=>{const [px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let both=0,any=0;
+      const hw=Math.max((V.fx1-V.fx0)/2,(px1-px0)/2/s)+4;
+      for(let ry=V.fy0;ry<=V.fy1;ry+=3)for(let rx=Math.round(fcx-hw);rx<=fcx+hw;rx+=3){const a=rx>=0&&rx<V.RW&&V.dep[ry*V.RW+rx]<Infinity;const x=Math.round(pcx+(rx-fcx)*s),y=Math.round(py0+(ry-V.fy0)*s),b=x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x]===1;if(a||b)any++;if(a&&b)both++;}
+      return any?both/any:0;};
+    const sc=[];for(let i=0;i<photos.length;i++){const ph=photos[i];if(ph.casual&&!window._spcNoCam){const f=fitOf(i,0).iou;sc.push({f,b:f,l:fitOf(i,90).iou,r:fitOf(i,-90).iou});await tick();}else sc.push({f:iou(ph,views["-1"]),b:iou(ph,views["1"]),l:iou(ph,sv["1"]),r:iou(ph,sv["-1"])});}
+    const busy=ph=>{const [px0,py0,px1,py1]=ph.box,y1=py0+0.2*(py1-py0);let n=0,m=[0,0,0];for(let y=py0;y<y1;y+=2)for(let x=px0;x<=px1;x+=2){const j=y*ph.W+x;if(!ph.fg[j])continue;n++;for(let k=0;k<3;k++)m[k]+=ph.L[j*3+k];}if(!n)return 0;m=m.map(x=>x/n);let v=0;
+      for(let y=py0;y<y1;y+=2)for(let x=px0;x<=px1;x+=2){const j=y*ph.W+x;if(!ph.fg[j])continue;v+=Math.hypot(ph.L[j*3]-m[0],ph.L[j*3+1]-m[1],ph.L[j*3+2]-m[2]);}return v/n;};
+    const wide=[],narrow=[];sc.forEach((q,i)=>(Math.max(q.f,q.b)>=Math.max(q.l,q.r)?wide:narrow).push(i));
+    if(wide.length){let F=wide[0],B=wide.length>1?wide[1]:-1;
+      if(B>=0){const d=(sc[F].f+sc[B].b)-(sc[F].b+sc[B].f);if(d<-0.03||(Math.abs(d)<=0.03&&busy(photos[B])>busy(photos[F]))){const t=F;F=B;B=t;}}
+      else if(sc[F].b>sc[F].f+0.03){B=F;F=-1;}
+      use=[];if(F>=0)use.push([F,-1]);if(B>=0)use.push([B,1]);
+      sides=narrow.slice();sideKnown=new Map(narrow.map(i=>[i,sc[i].l>=sc[i].r?1:-1]));
+      (window._spcDbg=window._spcDbg||{}).autoView=photos.map((ph,i)=>ph.name+":"+(i===F?"front":i===B?"back":sideKnown.has(i)?(sideKnown.get(i)>0?"side+x":"side-x"):"unused")+" "+[sc[i].f,sc[i].b,sc[i].l,sc[i].r].map(x=>x.toFixed(2)).join("/"));
+      log("Views read from the photos themselves: "+photos.map((ph,i)=>ph.name+" = "+(i===F?"front":i===B?"back":sideKnown.has(i)?(sideKnown.get(i)>0?"her left side":"her right side"):"not used")).join(", ")+".");}}
   const rgb=new Float32Array(S.nFaces*3).fill(-1),tru=new Float32Array(S.nFaces*3).fill(-1),wt=new Float32Array(S.nFaces);let pal=null;try{pal=await photoPalette(files);}catch(e){}
   /* each photo pixel read as a paint. Glare on a gloss black reads as a gray paint (silver): a gray patch that is
      mostly ringed by black, within a few percent of the photo, is the black's glare. A silver belt is wide and stays */
@@ -3680,7 +3762,7 @@ async function photoProject(files,fig,active,regM){
     pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
     return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
-    for(const g of geos){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
+    for(const g of (vw.geos||geos)){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
         let H2=H,Z2=Z;if(ft){const u=H-ft.ch,w=Z-ft.cz;H2=ft.ch+ft.sc*(ft.co*u-ft.si*w)+ft.dh;Z2=ft.cz+ft.sc*(ft.si*u+ft.co*w)+ft.dz;}
@@ -3690,11 +3772,14 @@ async function photoProject(files,fig,active,regM){
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
     await tick();return n?agree/n:0;};
   if(pal&&pal.classify)for(let i=0;i<photos.length;i++){classOf(i,0);await tick();}
-  for(const [pIdx,d] of use)await paint(pIdx,viewOf("y",d),false);
+  for(const [pIdx,d] of use)await paint(pIdx,vwFor(pIdx,"y",d),false);
   /* each side photo: whichever side of the figure it agrees with where front/back already saw */
-  const sideUse=[];for(const i of sides){const a=await paint(i,viewOf("x",1),true),b=await paint(i,viewOf("x",-1),true);sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
+  const sideUse=[];for(const i of sides){const a=await paint(i,vwFor(i,"x",1),true),b=await paint(i,vwFor(i,"x",-1),true);if(sideKnown&&sideKnown.has(i)){const d=sideKnown.get(i);sideUse.push([i,d,d>0?a:b]);}else sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
   (window._spcDbg=window._spcDbg||{}).sides=sideUse.map(([i,d,a])=>photos[i].name+":"+d+":"+a.toFixed(2));
-  if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,viewOf("x",d),false);
+  if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,vwFor(i,"x",d),false);
+  /* which photo is which view, and its camera: the per-piece guide that follows uses the same */
+  S.photoViews={use:use.map(u2=>u2.slice()),cams:use.map(([i,d])=>photos[i].casual&&!window._spcNoCam?fitOf(i,azOf("y",d)):null)};
+  (window._spcDbg=window._spcDbg||{}).cams=[...fits].map(([k,c])=>photos[+k.split(":")[0]].name+" az"+k.split(":")[1]+": iou "+c.iou.toFixed(3)+" az "+c.az.toFixed(1)+" up "+c.th.toFixed(1)+" R "+(isFinite(c.R)?c.R.toFixed(0):"far")+" roll "+c.roll.toFixed(1));
   /* what a photo really saw, and the photo's own color there (not the palette color): kept for the per-area vote */
   S.photoSeen=Uint8Array.from(wt,w=>w>0?1:0);S.photoTrue=tru;S.photoWt=wt;
   /* unseen faces: the nearest seen face's color */
@@ -3739,6 +3824,9 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
   else if(photos.length>=2&&(isFront(photos[1])&&!isFront(photos[0])||isBack(photos[0])&&!isBack(photos[1]))){use.push([1,-1],[0,1]);}
   else if(photos.length===1)use.push([0,score[0][-1]<=score[0][1]*1.1?-1:1]);
   else{const a=score[0][-1]+score[1][1],b=score[0][1]+score[1][-1];if(a<=b)use.push([0,-1],[1,1]);else use.push([0,1],[1,-1]);}
+  /* the views were already worked out when the photos were first laid on (unnamed phone photos, hand-held cameras): the same here */
+  const camFr=new Map();if(S.photoViews&&S.photoViews.use.every(u2=>u2[0]<photos.length)){use.length=0;S.photoViews.use.forEach((u2,k)=>{use.push(u2.slice());const cam=S.photoViews.cams[k];
+      if(cam){let b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];fv.forEach(({v})=>{for(let i=0;i<v.length;i+=3)for(let j=0;j<3;j++){if(v[i+j]<b[j])b[j]=v[i+j];if(v[i+j]>b[3+j])b[3+j]=v[i+j];}});camFr.set(u2[0],camFrame(cam,[(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2],fv,geo));}});}
   dbg.photos=photos.map((ph,i)=>({name:ph.name,size:[ph.W,ph.H],box:ph.box,score:[+score[i][-1].toFixed(1),+score[i][1].toFixed(1)]}));
   dbg.use=use;dbg.fits=[];
   /* per face and color: how far the photo is from that color, looking a few pixels round the spot, so a
@@ -3746,8 +3834,8 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
   const R0=S.regions.length,dist=new Float32Array(S.nFaces*R0).fill(40),w=new Float32Array(S.nFaces),sure=new Float32Array(S.nFaces*2).fill(-1);
   const offs=[[0,0]];for(const r of [2,4])for(let k=0;k<8;k++)offs.push([Math.round(r*Math.cos(k*Math.PI/4)),Math.round(r*Math.sin(k*Math.PI/4))]);
   const fitsOK=[],calS=photos.map(()=>({}));
-  for(const [pIdx,d] of use){const ph=photos[pIdx],V=views[d],toP=mapper(ph,V),R=Math.round(0.035*ph.H);
-    for(const g of geo){const o=S.offs[g.pi],svAll=seenBy(g,V,toP);
+  for(const [pIdx,d] of use){const ph=photos[pIdx],cf=camFr.get(pIdx),V=cf?cf.V:views[d],toP=mapper(ph,V),R=Math.round(0.035*ph.H);
+    for(const g of (cf?cf.geos:geo)){const o=S.offs[g.pi],svAll=seenBy(g,V,toP);
       /* a long piece (a whole leg, an arm) is lined up in sections: the boot can sit differently from the thigh */
       let z0=Infinity,z1=-Infinity;svAll.forEach(s=>{const z=g.c[s[0]*3+2];if(z<z0)z0=z;if(z>z1)z1=z;});
       const nch=Math.max(1,Math.min(3,Math.round((z1-z0)/35)));

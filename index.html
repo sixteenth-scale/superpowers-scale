@@ -8623,7 +8623,7 @@ const OWNED=[
 ["10601","PLA Basic","Blue","#0A2989","GFA00"],["10101","PLA Basic","Black","#000000","GFA00"],
 ["10103","PLA Basic","Gray","#8E9089","GFA00"],["10200","PLA Basic","Red","#C12E1F","GFA00"],
 ["10501","PLA Basic","Bambu Green","#00AE42","GFA00"],["10100","PLA Basic","Jade White","#FFFFFF","GFA00"],
-["10700","PLA Basic","Purple","#5E43B7","GFA00"],["10400","PLA Basic","Yellow","#F4EE2A","GFA00"],
+["10700","PLA Basic","Purple","#5E43B7","GFA00"],["10701","PLA Basic","Indigo Purple","#482960","GFA00"],["10400","PLA Basic","Yellow","#F4EE2A","GFA00"],
 ["10402","PLA Basic","Sunflower Yellow","#FEC600","GFA00"],["10604","PLA Basic","Cobalt Blue","#0056B8","GFA00"],
 ["10105","PLA Basic","Dark Gray","#545454","GFA00"],["10201","PLA Basic","Beige","#F7E6DE","GFA00"],
 ["10800","PLA Basic","Brown","#9D432C","GFA00"],["10102","PLA Basic","Silver","#A6A9AA","GFA00"],
@@ -9098,9 +9098,11 @@ async function registerPart(part,fig,G,tick0,cell,accept,fine){ /* find where a 
 }
 
 function faceNormals(m,M){const v=M?xf(M,m.v):m.v,f=m.f,n=f.length/3,o=new Float32Array(n*3);
+  /* a piece the plate shows mirrored is wound the other way round once placed: its faces still face out */
+  const flip=M&&(M[0]*(M[5]*M[10]-M[9]*M[6])-M[4]*(M[1]*M[10]-M[9]*M[2])+M[8]*(M[1]*M[6]-M[5]*M[2]))<0?-1:1;
   for(let t=0;t<n;t++){const i=f[t*3]*3,j=f[t*3+1]*3,k=f[t*3+2]*3;
     const ux=v[j]-v[i],uy=v[j+1]-v[i+1],uz=v[j+2]-v[i+2],wx=v[k]-v[i],wy=v[k+1]-v[i+1],wz=v[k+2]-v[i+2];
-    let x=uy*wz-uz*wy,y=uz*wx-ux*wz,z=ux*wy-uy*wx;const l=Math.hypot(x,y,z)||1;o[t*3]=x/l;o[t*3+1]=y/l;o[t*3+2]=z/l;}
+    let x=uy*wz-uz*wy,y=uz*wx-ux*wz,z=ux*wy-uy*wx;const l=(Math.hypot(x,y,z)||1)*flip;o[t*3]=x/l;o[t*3+1]=y/l;o[t*3+2]=z/l;}
   return o;}
 
 /* ---------- colored source -> point cloud ---------- */
@@ -9698,6 +9700,220 @@ return {paintStrings,straightLines,inv4,faceNormals,OWNED,PRESET,loadPalette,sav
 })();
 window.SPC=SPC;
 
+/* Pieces laid out on the plate, put together as the figure — with no one-piece sculpt to place them on.
+
+   What makes it possible: a part-out keeps every piece in the figure's own orientation (up is up, front is front); the
+   slicer only centers each piece and stores how it was turned for printing beside it. So the pieces need no turning,
+   only sliding, and the connectors say where to: a peg goes in the bore of its own size, a knee tongue's pin hole sits
+   on the fork's. A piece the plate shows mirrored (one mesh used for both legs) is mirrored left-to-right here too.
+
+   spcAssemble(pieces) -> {ok, T[], role[], variantOf[], placed[], notes[]}
+     pieces: [{name, v:Float32Array (local), f:Uint32Array, M:4x4 column-major local->plate}]
+     T[i]: 4x4 local->figure for a placed piece (front faces -y, feet at z=0), else null */
+function spcAssemble(pieces){
+  const notes=[],N=pieces.length;
+  const det3=M=>M[0]*(M[5]*M[10]-M[9]*M[6])-M[4]*(M[1]*M[10]-M[9]*M[2])+M[8]*(M[1]*M[6]-M[5]*M[2]);
+  const roleOf=n=>/pin\b|coupon|\bpeg\b/i.test(n)?'pin':/head/i.test(n)&&!/hand/i.test(n)?'head':/torso|chest|body/i.test(n)&&!/fitted to|for torso/i.test(n)?'torso':/\barm|forearm/i.test(n)&&!/for arm/i.test(n)?'arm':/upper leg|thigh/i.test(n)?'thigh':/lower leg|calf|shin/i.test(n)?'calf':/\bleg/i.test(n)?'leg':'extra';
+  /* each piece in the figure's frame, not yet slid into place */
+  const P=pieces.map((p,i)=>{const d=det3(p.M),s=Math.cbrt(Math.abs(d))||1,mx=d<0?-1:1,n=p.v.length/3,v=new Float32Array(p.v.length);
+    for(let k=0;k<n;k++){v[k*3]=mx*s*p.v[k*3];v[k*3+1]=s*p.v[k*3+1];v[k*3+2]=s*p.v[k*3+2];}
+    const f=p.f,nf=f.length/3,c=new Float32Array(nf*3),nr=new Float32Array(nf*3),ar=new Float32Array(nf);
+    for(let t=0;t<nf;t++){const a=f[t*3]*3,b=f[t*3+1]*3,cc=f[t*3+2]*3;const ux=v[b]-v[a],uy=v[b+1]-v[a+1],uz=v[b+2]-v[a+2],wx=v[cc]-v[a],wy=v[cc+1]-v[a+1],wz=v[cc+2]-v[a+2];
+      let nx=uy*wz-uz*wy,ny=uz*wx-ux*wz,nz=ux*wy-uy*wx;const l=Math.hypot(nx,ny,nz)||1e-12;nx*=mx/l;ny*=mx/l;nz*=mx/l; /* a mirrored piece is wound the other way */
+      nr[t*3]=nx;nr[t*3+1]=ny;nr[t*3+2]=nz;ar[t]=l/2;c[t*3]=(v[a]+v[b]+v[cc])/3;c[t*3+1]=(v[a+1]+v[b+1]+v[cc+1])/3;c[t*3+2]=(v[a+2]+v[b+2]+v[cc+2])/3;}
+    const bb=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];for(let k=0;k<n;k++)for(let j=0;j<3;j++){const x=v[k*3+j];if(x<bb[j])bb[j]=x;if(x>bb[3+j])bb[3+j]=x;}
+    return {i,name:p.name,role:roleOf(p.name),v,f,c,nr,ar,nf,bb,mx,s,t:null};});
+
+  /* cylinders along a direction: pegs (surface faces away from the axis) and bores (faces toward it).
+     Every face says where the axis would be for each radius; where many faces round a full turn agree, there is one. */
+  function cylinders(p,ax,rMin,rMax,zone,coarse){
+    const rs=0.05,cs=0.1,nr=Math.round((rMax-rMin)/rs)+1;
+    /* a basis across the axis */
+    let ux=1,uy=0,uz=0;if(Math.abs(ax[0])>0.9){ux=0;uy=1;}
+    {const d=ux*ax[0]+uy*ax[1]+uz*ax[2];ux-=d*ax[0];uy-=d*ax[1];uz-=d*ax[2];const l=Math.hypot(ux,uy,uz);ux/=l;uy/=l;uz/=l;}
+    const wx=ax[1]*uz-ax[2]*uy,wy=ax[2]*ux-ax[0]*uz,wz=ax[0]*uy-ax[1]*ux;
+    let u0=Infinity,u1=-Infinity,w0=Infinity,w1=-Infinity;const nv=p.v.length/3;
+    for(let k=0;k<nv;k++){const x=p.v[k*3],y=p.v[k*3+1],z=p.v[k*3+2],u=x*ux+y*uy+z*uz,w=x*wx+y*wy+z*wz;if(u<u0)u0=u;if(u>u1)u1=u;if(w<w0)w0=w;if(w>w1)w1=w;}
+    const nu=Math.ceil((u1-u0)/cs)+3,nw=Math.ceil((w1-w0)/cs)+3;if(nu*nw*nr*2>6e7)return [];
+    const acc=[new Float32Array(nu*nw*nr),new Float32Array(nu*nw*nr)],sec=[new Uint16Array(nu*nw*nr),new Uint16Array(nu*nw*nr)];
+    const step=Math.max(1,Math.floor(p.nf/150000));
+    for(let t=0;t<p.nf;t+=step){const nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2],da=nx*ax[0]+ny*ax[1]+nz*ax[2];if(Math.abs(da)>0.25)continue;
+      const x=p.c[t*3],y=p.c[t*3+1],z=p.c[t*3+2];if(zone&&!zone(x,y,z))continue;
+      let n1=nx*ux+ny*uy+nz*uz,n2=nx*wx+ny*wy+nz*wz;const l=Math.hypot(n1,n2);n1/=l;n2/=l;const u=x*ux+y*uy+z*uz-u0,w=x*wx+y*wy+z*wz-w0,a=p.ar[t]*step;
+      const sb=1<<(((Math.atan2(n2,n1)+Math.PI)/(2*Math.PI)*16)&15);
+      for(let ri=0;ri<nr;ri++){const r=rMin+ri*rs;
+        for(let k=0;k<2;k++){const sg=k?1:-1,iu=Math.round((u+sg*r*n1)/cs)+1,iw=Math.round((w+sg*r*n2)/cs)+1;if(iu<0||iu>=nu||iw<0||iw>=nw)continue;const o=(iw*nu+iu)*nr+ri;acc[k][o]+=a;sec[k][o]|=sb;}}}
+    const bits=x=>{let n=0;while(x){n+=x&1;x>>=1;}return n;};
+    const out=[],W2=coarse?3:1; /* a peg drawn with a dozen flat sides: its faces agree on the axis only to a few tenths */
+    for(let k=0;k<2;k++){const A=acc[k],Sx=sec[k],cand=[];
+      for(let iw=1;iw<nw-1;iw++)for(let iu=1;iu<nu-1;iu++)for(let ri=1;ri<nr-1;ri++){const o=(iw*nu+iu)*nr+ri;if(A[o]<(coarse?0.15:0.6))continue;
+        let s=0,m=0;for(let dw=-W2;dw<=W2;dw++){const iw2=iw+dw;if(iw2<0||iw2>=nw)continue;for(let du=-W2;du<=W2;du++){const iu2=iu+du;if(iu2<0||iu2>=nu)continue;for(let dr=-1;dr<=1;dr++){const q=(iw2*nu+iu2)*nr+ri+dr;s+=A[q];m|=Sx[q];}}}
+        const r=rMin+ri*rs;if(bits(m)<12||s<2*Math.PI*r*1.5)continue;cand.push([s,iu,iw,ri,A[o]]);}
+      cand.sort((a,b)=>b[0]-a[0]||b[4]-a[4]);const kept=[];
+      for(const q of cand){if(kept.some(z=>Math.hypot((z[1]-q[1])*cs,(z[2]-q[2])*cs)<1.2&&Math.abs(z[3]-q[3])*rs<0.5))continue;kept.push(q);if(kept.length>=8)break;}
+      for(const q of kept){let cu=(q[1]-1)*cs+u0,cw=(q[2]-1)*cs+w0,r=rMin+q[3]*rs;
+        /* the faces that made it: the axis and radius again from them, and how far along the axis they run */
+        let ts=[];for(let it=0;it<2;it++){let su=0,sw=0,sr=0,sa=0;ts=[];
+          for(let t=0;t<p.nf;t+=step){const nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2];if(Math.abs(nx*ax[0]+ny*ax[1]+nz*ax[2])>0.25)continue;
+            const x=p.c[t*3],y=p.c[t*3+1],z=p.c[t*3+2];if(zone&&!zone(x,y,z))continue;const du=x*ux+y*uy+z*uz-cu,dw=x*wx+y*wy+z*wz-cw,d=Math.hypot(du,dw);if(Math.abs(d-r)>(coarse?0.45:0.2))continue;
+            let n1=nx*ux+ny*uy+nz*uz,n2=nx*wx+ny*wy+nz*wz;const l=Math.hypot(n1,n2);n1/=l;n2/=l;const sg=k?-1:1;if((n1*du+n2*dw)/d*sg<(coarse?0.8:0.9))continue;
+            const a=p.ar[t];su+=a*(du-sg*r*n1);sw+=a*(dw-sg*r*n2);sr+=a*d;sa+=a;ts.push([x*ax[0]+y*ax[1]+z*ax[2],a]);}
+          if(!sa)break;cu+=su/sa;cw+=sw/sa;r=sr/sa;}
+        if(ts.length<(coarse?6:12))continue;ts.sort((a,b)=>a[0]-b[0]);const tot=ts.reduce((s,x)=>s+x[1],0);let c=0,t0=ts[0][0],t1=ts[ts.length-1][0],g0=false;
+        for(const [t,a] of ts){c+=a;if(!g0&&c>=0.03*tot){t0=t;g0=true;}if(c>=0.97*tot){t1=t;break;}}
+        if(t1-t0<1.5)continue;
+        const cx=cu*ux+cw*wx,cy=cu*uy+cw*wy,cz=cu*uz+cw*wz; /* the axis point with no part along the axis */
+        out.push({peg:k===0,ax:ax.slice(),c:[cx,cy,cz],r,t0,t1,area:tot*step,mid:[cx+ax[0]*(t0+t1)/2,cy+ax[1]*(t0+t1)/2,cz+ax[2]*(t0+t1)/2]});}}
+    return out;}
+  /* how much of the piece lies round the axis beyond one end of a cylinder: a peg's root has the piece behind it, its tip has nothing */
+  const beyond=(p,cy,end,sgn)=>{let n=0;const nv=p.v.length/3,a=cy.ax,R2=(cy.r+1.5)**2;for(let k=0;k<nv;k+=3){const x=p.v[k*3]-cy.c[0],y=p.v[k*3+1]-cy.c[1],z=p.v[k*3+2]-cy.c[2],t=x*a[0]+y*a[1]+z*a[2],dt=(t-end)*sgn;if(dt<0.6||dt>6)continue;const d2=x*x+y*y+z*z-t*t;if(d2<R2)n++;}return n;};
+  /* a bore's closed end: faces across the axis inside its radius just past the end */
+  const capped=(p,cy,end,sgn)=>{let a=0;const ax=cy.ax;for(let t=0;t<p.nf;t++){const da=p.nr[t*3]*ax[0]+p.nr[t*3+1]*ax[1]+p.nr[t*3+2]*ax[2];if(Math.abs(da)<0.8)continue;const x=p.c[t*3]-cy.c[0],y=p.c[t*3+1]-cy.c[1],z=p.c[t*3+2]-cy.c[2],tt=x*ax[0]+y*ax[1]+z*ax[2],dt=(tt-end)*sgn;if(dt<-0.3||dt>1.2)continue;if(x*x+y*y+z*z-tt*tt<(cy.r*0.8)**2)a+=p.ar[t];}return a>0.4*Math.PI*cy.r*cy.r;};
+  /* which way a peg points: away from the bulk of its piece (a flat cut face has too few points to count behind the root) */
+  const pegDir=(p,cy)=>{if(!p.cen){let x=0,y=0,z=0,w=0;for(let t=0;t<p.nf;t++){const a=p.ar[t];x+=a*p.c[t*3];y+=a*p.c[t*3+1];z+=a*p.c[t*3+2];w+=a;}p.cen=[x/w,y/w,z/w];}
+    const a=cy.ax,d=(cy.mid[0]-p.cen[0])*a[0]+(cy.mid[1]-p.cen[1])*a[1]+(cy.mid[2]-p.cen[2])*a[2];return d>=0?1:-1;};
+
+  const torsos=P.filter(p=>p.role==='torso');if(!torsos.length){return {ok:false,notes:["no piece is named as the torso"]};}
+  /* the same part of the body twice (a second torso, an arm with another hand): the plainest name is the one the figure is read from */
+  const X=[1,0,0];
+  const cylX=new Map(),getX=p=>{if(!cylX.has(p)){let c=cylinders(p,X,1.0,3.2);if(!c.some(q=>q.peg&&q.r>=1.5)&&p.nf<40000){c=c.concat(cylinders(p,X,1.0,3.2,null,true));p.coarse=true;}cylX.set(p,c);}return cylX.get(p);};
+  const root=torsos.slice().sort((a,b)=>a.name.length-b.name.length||a.i-b.i)[0];root.t=[0,0,0];
+  const variantOf=new Array(N).fill(-1);
+  for(const q of torsos){if(q===root)continue;q.t=[0,0,0];variantOf[q.i]=root.i; /* both are centered on their own middle, and are the same shape but for a detail */
+    const d=Math.max(...[0,1,2].map(j=>Math.abs((q.bb[3+j]-q.bb[j])-(root.bb[3+j]-root.bb[j]))));if(d>1.5){q.t=null;variantOf[q.i]=-1;notes.push(q.name+": a second torso of another size, left out");}}
+  const rb=getX(root).filter(c=>!c.peg),rp=getX(root).filter(c=>c.peg);
+  const place=(p,par,cp,ch,along)=>{ /* slide p so its connector cp sits on par's ch; along = where p's connector ends up along the axis */
+    const a=cp.ax,d=[ch.c[0]+par.t[0]-cp.c[0],ch.c[1]+par.t[1]-cp.c[1],ch.c[2]+par.t[2]-cp.c[2]],k=d[0]*a[0]+d[1]*a[1]+d[2]*a[2];
+    p.t=[d[0]-k*a[0]+along*a[0],d[1]-k*a[1]+along*a[1],d[2]-k*a[2]+along*a[2]];};
+  /* a peg into a bore: as deep as the peg is long, or as the bore is deep */
+  const seat=(p,par,peg,bore)=>{const dir=pegDir(p,peg),L=peg.t1-peg.t0,off=par.t[0]*bore.ax[0]+par.t[1]*bore.ax[1]+par.t[2]*bore.ax[2];
+    /* the bore's mouth for a peg travelling along dir, and whether its far end is closed */
+    const mouth=dir>0?bore.t0:bore.t1,far=dir>0?bore.t1:bore.t0,blind=capped(par,bore,far,dir),depth=Math.abs(far-mouth);
+    const ins=Math.min(L,blind?depth-0.3:L),tip=mouth+dir*ins+off,tipNow=dir>0?peg.t1:peg.t0;place(p,par,peg,bore,tip-tipNow);return {dir,L,depth,blind};};
+  const fit=(peg,bore)=>{const g=bore.r-peg.r;return g>-0.08&&g<0.4;};
+
+  /* arms and legs: the peg on the limb, across the body */
+  for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;
+    const pegs=getX(p).filter(c=>c.peg&&c.r>=1.5).sort((a,b)=>b.area-a.area);if(!pegs.length){notes.push(p.name+": no peg found");continue;}
+    /* the limb's own peg is at its top */
+    const peg=pegs.filter(c=>c.mid[2]>p.bb[2]+0.55*(p.bb[5]-p.bb[2]))[0]||pegs[0],dir=pegDir(p,peg);
+    let bores=rb.filter(b=>fit(peg,b));if(!bores.length){notes.push(p.name+": no bore of its peg's size in the torso (peg r "+peg.r.toFixed(2)+")");continue;}
+    /* arms take the highest such bore, legs the lowest; a bore that is blind opens to one side only */
+    bores=bores.filter(b=>{const far=dir>0?b.t1:b.t0,near=dir>0?b.t0:b.t1;return !capped(root,b,near,-dir);});
+    if(!bores.length){notes.push(p.name+": its peg points the wrong way for every bore");continue;}
+    /* a bore on this limb's own side: the mouth the peg enters is the one further out */
+    bores.sort((a,b)=>p.role==='arm'?b.mid[2]-a.mid[2]:a.mid[2]-b.mid[2]);
+    const top=bores[0].mid[2],lvl=bores.filter(b=>Math.abs(b.mid[2]-top)<4);
+    lvl.sort((a,b)=>dir>0?a.t0-b.t0:b.t1-a.t1); /* travelling +x the limb is on the -x side: the bore whose mouth is furthest -x */
+    const bore=lvl[0],r=seat(p,root,peg,bore);p.side=-dir;p.peg=peg;
+    notes.push(`${p.name}: peg r ${peg.r.toFixed(2)} into bore r ${bore.r.toFixed(2)}, ${p.side>0?'+x':'-x'} side`);}
+  /* a limb read off a coarse mesh sits where its mirror twin on the other side does, when that one was read off a fine mesh */
+  for(const p of P){if(!p.t||!p.coarse)continue;const tw=P.find(q=>q!==p&&q.t&&!q.coarse&&q.role===p.role&&q.side===-p.side&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<0.3));
+    if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];notes.push(p.name+": placed as the mirror of "+tw.name);}}
+  /* lower legs: the knee pin's hole in the tongue on the pin's hole in the thigh's fork */
+  for(const p of P){if(p.t||p.role!=='calf')continue;
+    const hs=getX(p).filter(c=>!c.peg&&c.r<1.9).sort((a,b)=>b.mid[2]-a.mid[2]);if(!hs.length){notes.push(p.name+": no knee pin hole found");continue;}
+    const h=hs[0];let best=null;
+    for(const th of P){if(th.role!=='thigh'||!th.t||variantOf[th.i]>=0)continue;
+      const ks=getX(th).filter(c=>!c.peg&&c.r<1.9&&Math.abs(c.r-h.r)<0.45).sort((a,b)=>a.mid[2]-b.mid[2]);if(!ks.length)continue;
+      /* a fork's two cheeks may read as two holes on one axis: all of them on the lowest axis */
+      const k0=ks[0],same=ks.filter(k=>Math.hypot(k.c[1]-k0.c[1],k.c[2]-k0.c[2])<0.6),a0=Math.min(...same.map(k=>k.t0)),a1=Math.max(...same.map(k=>k.t1));
+      /* which thigh: a mirrored lower leg goes with the thigh on its own side. The fork's slot is off-center toward the body's middle or not at all, so side is told by the mirror the plate gave it */
+      const sc=(th.mx===p.mx?0:1)+(th.calf?2:0);if(!best||sc<best.sc)best={sc,th,k0,mid:(a0+a1)/2};}
+    if(!best){notes.push(p.name+": no thigh with a knee hole of its size");continue;}
+    place(p,best.th,h,best.k0,best.mid+best.th.t[0]-(h.t0+h.t1)/2);best.th.calf=true;p.side=best.th.side;
+    notes.push(`${p.name}: knee hole r ${h.r.toFixed(2)} on ${best.th.name}`);}
+  /* the head: the neck peg leans with the neck, so its direction is found first, on the torso's top */
+  {const heads=P.filter(p=>p.role==='head'&&!p.t);if(heads.length){
+      const zt=root.bb[5]-0.3*(root.bb[5]-root.bb[2]),zone=(x,y,z)=>z>zt;let best=null;const NK=[];
+      for(let th=-40;th<=40;th+=2.5){const a=[0,Math.sin(th*Math.PI/180),Math.cos(th*Math.PI/180)];for(const c of cylinders(root,a,1.2,4.5,zone)){if(!c.peg)continue;NK.push([th,c.r.toFixed(2),(c.t1-c.t0).toFixed(1),c.area.toFixed(0),c.mid[2].toFixed(1)].join('/'));const L=c.t1-c.t0,sc=c.area*Math.min(1,L/3);if(!best||sc>best.sc)best={sc,c,th};}}
+      /* finer, round the best */
+      if(best){const t0=best.th;for(let th=t0-2;th<=t0+2;th+=0.5){if(th===t0)continue;const a=[0,Math.sin(th*Math.PI/180),Math.cos(th*Math.PI/180)];for(const c of cylinders(root,a,Math.max(1,best.c.r-0.3),best.c.r+0.3,zone)){if(!c.peg)continue;const L=c.t1-c.t0,sc=c.area*Math.min(1,L/3);if(sc>best.sc)best={sc,c,th};}}}
+      if(typeof process!=="undefined"&&process.env.ASMDBG)notes.push("neck candidates th/r/L/area/z: "+NK.join(" "));
+      if(!best)notes.push("head: no neck peg found on the torso");
+      else for(const p of heads){const hs=cylinders(p,best.c.ax,Math.max(1,best.c.r-0.2),best.c.r+0.5).filter(c=>!c.peg&&fit(best.c,c)).sort((a,b)=>b.area-a.area);
+        if(!hs.length){notes.push(p.name+": no socket for the neck peg (r "+best.c.r.toFixed(2)+")");continue;}
+        /* the head is the piece with the bore here: seat the torso's peg in it, then move the head instead */
+        const peg=best.c,bore=hs[0],dir=pegDir(root,peg),L=peg.t1-peg.t0,mouth=dir>0?bore.t0:bore.t1,far=dir>0?bore.t1:bore.t0,blind=capped(p,bore,far,dir),ins=Math.min(L,blind?Math.abs(far-mouth)-0.3:L);
+        const tipPeg=dir>0?peg.t1:peg.t0,want=tipPeg-(mouth+dir*ins);p.t=[0,0,0];const a=peg.ax,d=[peg.c[0]-bore.c[0],peg.c[1]-bore.c[1],peg.c[2]-bore.c[2]],k=d[0]*a[0]+d[1]*a[1]+d[2]*a[2];
+        p.t=[d[0]-k*a[0]+want*a[0],d[1]-k*a[1]+want*a[1],d[2]-k*a[2]+want*a[2]];
+        notes.push(`${p.name}: neck peg r ${peg.r.toFixed(2)} (leaning ${best.th.toFixed(1)}°) into socket r ${bore.r.toFixed(2)}`);}}}
+  /* the same limb twice on one side: variants of the plainest-named one */
+  {const key=p=>p.role+':'+(p.side||0);const by=new Map();for(const p of P){if(!p.t||p.role==='torso'||p.role==='extra'||p.role==='pin')continue;const k=key(p);if(!by.has(k))by.set(k,[]);by.get(k).push(p);}
+    for(const g of by.values()){if(g.length<2)continue;g.sort((a,b)=>a.name.replace(/\s+\d+$/,'').length-b.name.replace(/\s+\d+$/,'').length||a.i-b.i);for(const q of g.slice(1))variantOf[q.i]=g[0].i;}}
+  /* everything else that belongs on the body (a skirt back, a cape): slid to where the most of it lies against the body without sinking in */
+  const body=P.filter(p=>p.t&&variantOf[p.i]<0);
+  for(const p of P){if(p.t||p.role!=='extra')continue;if(/whip|weapon|gun|sword|staff|shield|mace|stand|base|accessor|for arm|for hand/i.test(p.name)){notes.push(p.name+": an accessory, not part of the body");continue;}
+    /* on the torso first (a skirt, a cape), then the head (a helmet): one piece at a time, since a limb at rest may lean into a skirt that was fitted to the torso alone */
+    let r=contactFit(p,[root]);if(!r){const h=body.find(q=>q.role==='head');if(h)r=contactFit(p,[h]);}if(r){p.t=r.t;notes.push(`${p.name}: seated in a socket (${r.lock} of the body's ${r.n} socket points filled, ${r.sunk} points sunk in)`);}else notes.push(p.name+": no seat found on the body");}
+  /* points spread evenly over a piece's surface (a flat wall is two big triangles: their middles alone would miss it) */
+  function spread(p,per){const out=[];let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
+    for(let t=0;t<p.nf;t++){let n=p.ar[t]/per;n=Math.floor(n)+(rnd()<n-Math.floor(n)?1:0);if(!n)continue;const f=p.f,a=f[t*3]*3,b=f[t*3+1]*3,c=f[t*3+2]*3,v=p.v;
+      for(let k=0;k<n;k++){let u=rnd(),w=rnd();if(u+w>1){u=1-u;w=1-w;}const q=1-u-w;out.push(q*v[a]+u*v[b]+w*v[c],q*v[a+1]+u*v[b+1]+w*v[c+1],q*v[a+2]+u*v[b+2]+w*v[c+2],p.nr[t*3],p.nr[t*3+1],p.nr[t*3+2]);}}
+    return out;}
+  /* a grid of distances to a set of pieces' surfaces, and which cells are outside them (flooded in from the box's corner) */
+  function distGrid(qs,cs,pad){let b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];for(const q of qs)for(let j=0;j<3;j++){b[j]=Math.min(b[j],q.bb[j]+q.t[j]);b[3+j]=Math.max(b[3+j],q.bb[3+j]+q.t[j]);}
+    const n=[0,1,2].map(j=>Math.ceil((b[3+j]-b[j]+2*pad)/cs)+1),o=[b[0]-pad,b[1]-pad,b[2]-pad],NN=n[0]*n[1]*n[2];if(NN>6e7)return null;
+    const D=new Float32Array(NN).fill(9),idx=(x,y,z)=>(z*n[1]+y)*n[0]+x;
+    for(const q of qs){const sp=spread(q,0.025); /* close enough that no gap lets the flood through a wall */for(let k=0;k<sp.length;k+=6){const x=(sp[k]+q.t[0]-o[0])/cs,y=(sp[k+1]+q.t[1]-o[1])/cs,z=(sp[k+2]+q.t[2]-o[2])/cs,ix=Math.round(x),iy=Math.round(y),iz=Math.round(z);
+        for(let dz=-3;dz<=3;dz++)for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const X=ix+dx,Y=iy+dy,Z=iz+dz;if(X<0||Y<0||Z<0||X>=n[0]||Y>=n[1]||Z>=n[2])continue;const d=Math.hypot(X-x,Y-y,Z-z)*cs,kk=idx(X,Y,Z);if(d<D[kk])D[kk]=d;}}}
+    const out=new Uint8Array(NN),st=[0];out[0]=1;while(st.length){const k=st.pop(),x=k%n[0],y=((k/n[0])|0)%n[1],z=(k/(n[0]*n[1]))|0;
+      for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){const X=x+dx,Y=y+dy,Z=z+dz;if(X<0||Y<0||Z<0||X>=n[0]||Y>=n[1]||Z>=n[2])continue;const q=idx(X,Y,Z);if(out[q]||D[q]<0.5)continue;out[q]=1;st.push(q);}}
+    if(typeof process!=="undefined"&&process.env.ASMDBG){let ins=0;for(let k=0;k<NN;k++)if(!out[k]&&D[k]>=0.5)ins++;console.log('grid',n.join('x'),'inside cells',ins,'vol mm3',(ins*cs*cs*cs).toFixed(0));}
+    return {b,n,o,cs,D,out,at:(x,y,z)=>{const X=Math.round((x-o[0])/cs),Y=Math.round((y-o[1])/cs),Z=Math.round((z-o[2])/cs);return X<0||Y<0||Z<0||X>=n[0]||Y>=n[1]||Z>=n[2]?-1:idx(X,Y,Z);}};}
+  /* the made faces of a piece: flat, square to the figure's axes, more than a sliver and less than a broad flat (a socket's walls
+     and floor). Sculpted surface is almost never any of these. Returned as points with which way each faces */
+  function madeFaces(q){const flat=new Uint8Array(q.nf),by=new Map();
+    for(let t=0;t<q.nf;t++){for(let j=0;j<3;j++){const nj=q.nr[t*3+j];if(Math.abs(nj)<0.97)continue;const c=j*2+(nj>0?0:1),k=c+':'+Math.round(q.c[t*3+j]*5);by.set(k,(by.get(k)||0)+q.ar[t]);flat[t]=1+c;}}
+    let fa=0;for(let t=0;t<q.nf;t++){if(!flat[t])continue;const j=(flat[t]-1)>>1,A=by.get((flat[t]-1)+':'+Math.round(q.c[t*3+j]*5));if(A<0.8||A>40)flat[t]=0;else fa+=q.ar[t];}
+    const pts=[],per=Math.max(0.02,fa/5000);let seed=11;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
+    for(let t=0;t<q.nf;t++){if(!flat[t])continue;let m=q.ar[t]/per;m=Math.floor(m)+(rnd()<m-Math.floor(m)?1:0);const f=q.f,a=f[t*3]*3,b2=f[t*3+1]*3,c=f[t*3+2]*3,v=q.v;
+      for(let k=0;k<m;k++){let u=rnd(),w=rnd();if(u+w>1){u=1-u;w=1-w;}const r=1-u-w;pts.push(r*v[a]+u*v[b2]+w*v[c]+q.t[0],r*v[a+1]+u*v[b2+1]+w*v[c+1]+q.t[1],r*v[a+2]+u*v[b2+2]+w*v[c+2]+q.t[2],flat[t]-1);}}
+    /* of those, the walls of a socket: a made face with another facing it a little way off (the two sides of a slot, its floor
+       and roof) — and far enough off to take a printable tab: the slit in a split peg is no socket. A rib's two sides face apart */
+    const cell=new Map(),key=(j,x,y,z)=>{const u=j===0?y:x,w=j===2?y:z;return j+':'+Math.round(u)+':'+Math.round(w);};
+    for(let k=0;k<pts.length;k+=4){const c=pts[k+3],j=c>>1,kk=key(j,pts[k],pts[k+1],pts[k+2]);let a=cell.get(kk);if(!a)cell.set(kk,a=[[],[]]);a[c&1].push(pts[k+j]);}
+    /* for each such wall point, the point halfway to the wall facing it: the hollow of the socket, where a seated tab is */
+    const keep=[];for(let k=0;k<pts.length;k+=4){const c=pts[k+3],j=c>>1,a=cell.get(key(j,pts[k],pts[k+1],pts[k+2]))[1-(c&1)],x=pts[k+j],sg=c&1?-1:1;let bd=Infinity;for(const y of a){const d=(y-x)*sg;if(d>1.6&&d<12&&d<bd)bd=d;}
+      if(bd<Infinity){const m=[pts[k],pts[k+1],pts[k+2]];m[j]+=sg*bd/2;keep.push(m[0],m[1],m[2],c);}}
+    return {pts:keep,area:fa*keep.length/Math.max(1,pts.length)};}
+  function contactFit(p,body){
+    const G=distGrid(body,0.4,4);if(!G)return null;const save=p.t;p.t=[0,0,0];const Gp=distGrid([p],0.4,2);p.t=save;if(!Gp)return null;
+    const mf={pts:[],area:0};for(const q of body){const m=madeFaces(q);mf.pts.push(...m.pts);mf.area+=m.area;}if(mf.area<3)return null;
+    const pts=mf.pts,np=pts.length/4;if(typeof process!=="undefined"&&process.env.ASMDBG){const h=new Map();for(let k=0;k<np;k++){const key=(pts[k*4+3]>>1)+' x'+Math.round(pts[k*4]/2)*2+' y'+Math.round(pts[k*4+1]/2)*2+' z'+Math.round(pts[k*4+2]/3)*3;h.set(key,(h.get(key)||0)+1);}console.log('hollows',[...h].sort((a,b)=>b[1]-a[1]).slice(0,30).map(x=>x.join(':')).join(' | '));}let area=0;for(let t=0;t<p.nf;t++)area+=p.ar[t];const all=spread(p,area/2500),na=all.length/6;
+    /* a seat is a socket filled: the hollow between two facing made walls of the body, with the piece's own material in it. Lying
+       against the body fills no hollow, however closely it lies. And a seated piece is not sunk into the body anywhere */
+    const score=(tx,ty,tz,tol,stp,ws)=>{stp=stp||1;let fill=0,sunk=0;
+      for(let k=0;k<np;k+=stp){const q=Gp.at(pts[k*4]-tx,pts[k*4+1]-ty,pts[k*4+2]-tz);if(q>=0&&!Gp.out[q]&&Gp.D[q]>=0.4)fill++;}
+      if(ws<0&&fill<2)return [0,0,0,0]; /* the wide search: nothing filled here, so no need to look for what is sunk in */
+      let hug=0;for(let k=0;k<na;k++){const q=G.at(all[k*6]+tx,all[k*6+1]+ty,all[k*6+2]+tz);if(q<0)continue;if(G.D[q]<tol)hug++;else if(!G.out[q])sunk++;}
+      return [fill*10*stp+hug*np/na-40*sunk,hug,sunk,fill*stp];};
+    /* every place the piece's box overlaps the body's, coarsely; then the best few of those, each followed down to a fine fit */
+    const b=G.b,pc=[0,1,2].map(j=>(p.bb[j]+p.bb[3+j])/2),ph=[0,1,2].map(j=>(p.bb[3+j]-p.bb[j])/2),cand=[];
+    for(let z=b[2]-ph[2]*0.5;z<=b[5]+ph[2]*0.5;z+=0.45)for(let y=b[1]-ph[1];y<=b[4]+ph[1];y+=0.45)for(let x=b[0]-ph[0]*0.5;x<=b[3]+ph[0]*0.5;x+=0.45){const s=score(x-pc[0],y-pc[1],z-pc[2],0.5,3,-1);if(s[3]>0)cand.push({s,t:[x-pc[0],y-pc[1],z-pc[2]]});} /* a loose fit ranks false seats first, so the search is this fine from the start */
+    cand.sort((a,c)=>c.s[0]-a.s[0]);const tops=[];for(const c of cand){if(tops.some(q=>Math.hypot(q.t[0]-c.t[0],q.t[1]-c.t[1],q.t[2]-c.t[2])<3))continue;tops.push(c);if(tops.length>=12)break;}
+    if(typeof process!=="undefined"&&process.env.ASMDBG){const e=process.env.ASMDBG.split(',').map(Number);if(e.length===3){const near=cand.map((c,i)=>[Math.hypot(c.t[0]-e[0],c.t[1]-e[1],c.t[2]-e[2]),i,c]).sort((a,b)=>a[0]-b[0]).slice(0,5);console.log('coarse near expected',near.map(q=>q[0].toFixed(2)+' rank '+q[1]+' s '+q[2].s.map(x=>Math.round(x)).join('/')).join(' | '),'top',tops.slice(0,5).map(c=>c.t.map(x=>x.toFixed(1)).join(',')+' s '+c.s.map(x=>Math.round(x)).join('/')).join(' | '),'ncand',cand.length);}}
+    let best=null;
+    for(const c0 of tops){let cur={t:c0.t.slice(),s:null};
+      for(const [h,tol] of [[0.2,0.5],[0.1,0.5],[0.05,0.45]]){const c=cur.t.slice();cur.s=score(c[0],c[1],c[2],tol);for(let dz=-3;dz<=3;dz++)for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){if(!dx&&!dy&&!dz)continue;const t=[c[0]+dx*h,c[1]+dy*h,c[2]+dz*h],s2=score(t[0],t[1],t[2],tol);if(s2[0]>cur.s[0])cur={s:s2,t};}}
+      if(!best||cur.s[0]>best.s[0])best=cur;}
+    if(!best)return null;
+    if(typeof process!=="undefined"&&process.env.ASMDBG){const e=process.env.ASMDBG.split(',').map(Number);if(e.length===3){let bb=null;for(let dy=-3;dy<=3;dy+=0.25)for(let dz=-1.5;dz<=1.5;dz+=0.25)for(let dx=-0.75;dx<=0.75;dx+=0.25){const sc=score(e[0]+dx,e[1]+dy,e[2]+dz,0.45);if(!bb||sc[0]>bb[0][0])bb=[sc,dx,dy,dz];}console.log('near expected best',JSON.stringify(bb));}
+      const c=[0,0,0,0,0,0];for(let k=0;k<np;k++){const q=Gp.at(pts[k*4]-best.t[0],pts[k*4+1]-best.t[1],pts[k*4+2]-best.t[2]);if(q>=0&&Gp.D[q]<0.45){c[pts[k*4+3]]++;if(k%7===0)console.log('touch',pts[k*4].toFixed(1),pts[k*4+1].toFixed(1),pts[k*4+2].toFixed(1),pts[k*4+3]);}}console.log('counts',c.join(' '));}
+    if(typeof process!=="undefined"&&process.env.ASMDBG)console.log('found',best.t.join(' '),best.s.join(' '),'made area',mf.area.toFixed(1),'np',np);
+    if(best.s[3]<8)return null;
+    return {t:best.t,touch:best.s[1],sunk:best.s[2],lock:best.s[3],n:np};}
+
+  /* feet on the floor, the body centered */
+  const placed=P.map(p=>!!p.t),core=P.filter(p=>p.t&&variantOf[p.i]<0);
+  const need=['head','arm'];const have=r=>core.some(p=>p.role===r),legs=core.some(p=>/thigh|leg/.test(p.role));
+  if(!need.every(have)||!legs)return {ok:false,notes:notes.concat(["could not put the figure together: "+[!have('head')&&'head',!have('arm')&&'arms',!legs&&'legs'].filter(Boolean).join(', ')+" not placed"])};
+  let z0=Infinity,xs=0,ys=0,m=0;for(const p of core){z0=Math.min(z0,p.bb[2]+p.t[2]);}
+  {const p=root;xs=(p.bb[0]+p.bb[3])/2;ys=(p.bb[1]+p.bb[4])/2;}
+  const T=P.map(p=>p.t?[p.mx*p.s,0,0,0, 0,p.s,0,0, 0,0,p.s,0, p.t[0]-xs,p.t[1]-ys,p.t[2]-z0,1]:null);
+  return {ok:true,T,role:P.map(p=>p.role),variantOf,placed,notes};}
+if(typeof module!=='undefined')module.exports={spcAssemble};
+
 (()=>{
 const C=SPC, q=id=>document.getElementById(id);
 if(!q("spc"))return;
@@ -9824,7 +10040,7 @@ function ready(){
 /* ---------- set up target: geometry, viewer, existing paint ---------- */
 function setupTarget(){
   const t=S.target; S.parts=t.parts; S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
-  S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;
+  S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;S.asm=null;
   const nPl=new Set(t.parts.map(p=>p.plate||0)).size;
   S.on=nPl>1?new Set():new Set(t.parts.map((_,i)=>i));S.figPart=-1;S.isolate=-1;
   /* a piece named like the project is the whole figure, already in the file */
@@ -9937,7 +10153,22 @@ async function run(){S.patterned=false;
   /* figure: box 2, or the model itself */
   var active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
   if(!active.length)throw new Error("No pieces are ticked to color.");
-  let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
+  /* photos, no colored model, no one-piece figure, and the pieces lying on the plate: they are put together as the figure by
+     their own connectors (assemble.js), and from here on sit assembled */
+  if(!S.colored&&S.images.length&&!S.figure&&S.figPart<0&&!window._spcUseMeshy&&active.length>1&&!window._spcNoAssemble){
+    let z0=Infinity;const zs=active.map(i=>{const p=S.parts[i],v=C.xf(p.M,p.m.v);let m=Infinity;for(let k=2;k<v.length;k+=3)if(v[k]<m)m=v[k];z0=Math.min(z0,m);return m;});
+    if(zs.filter(z=>z<z0+1.5).length>active.length*0.6){logS("No one-piece figure: putting the pieces together by their pegs and sockets…");await tick();await new Promise(r=>setTimeout(r,30));
+      const r=spcAssemble(active.map(i=>({name:S.parts[i].name,v:(S.parts[i].m0||S.parts[i].m).v,f:(S.parts[i].m0||S.parts[i].m).f,M:S.parts[i].M})));
+      (window._spcDbg=window._spcDbg||{}).assemble=r.notes;
+      if(!r.ok)throw new Error("The pieces are laid out on the plate and could not be put together as the figure ("+r.notes[r.notes.length-1]+"). Add the one-piece sculpt the figure was parted from (box 2).");
+      const out=new Set(),vo=new Map();active.forEach((pi,k)=>{const p=S.parts[pi];if(r.T[k]){p.Mplate=p.M;p.M=r.T[k];if(r.variantOf[k]>=0)vo.set(pi,active[r.variantOf[k]]);}else out.add(pi);});
+      S.asm={out:[...out],variantOf:[...vo]};rebuildIndex();showViewer(false);
+      const nm=i=>S.parts[i].name.replace(/\.stl$/i,"");
+      log(`Put together from the plate: ${active.length-out.size} pieces.`+(vo.size?` Second versions of a part (${[...vo.keys()].map(nm).join(", ")}) are painted like the first.`:"")+(out.size?` Left as they are: ${[...out].map(nm).join(", ")}.`:""));}}
+  /* what the assembly left out (pins, a loose accessory) is not colored from the photos; a second version of a part is colored, but is not part of the figure the photos are laid on */
+  var asmVar=new Map(S.asm?S.asm.variantOf:[]);
+  if(S.asm&&S.asm.out.length){const o=new Set(S.asm.out);active=active.filter(i=>!o.has(i));}
+  let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.filter(i=>!asmVar.has(i)).map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
@@ -12426,7 +12657,7 @@ function hiddenToAreas(active,hid){let on=0,off=0;
    the leg, the top of a boot, a sleeve edge) is a ring of strongly bent faces; a minimum cut through a wide band
    around the current border, where cutting along bent faces is almost free and cutting smooth surface is dear,
    lands the border on that ring if there is one, or on the shortest smooth line if there isn't */
-window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;}};
+window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;},get readPhoto(){return readPhoto;},get figView(){return figView;},get figViewSide(){return figViewSide;}};
 /* Where the color lines sit on the sculpt. A crease is an edge whose faces turn 15 degrees or more; it is a groove when
    the neighbor's center rises above this face's plane. Counted on faces people see. */
 function lineScore(active,hid){let tot=0,on=0,gr=0;const per={};
@@ -13177,10 +13408,57 @@ function groundFill(active,gnd){
     for(let t=0;t<n;t++)if(gnd[o+t])S.label[o+t]=b;}
 }
 /* ---------- the photos ---------- */
+/* the figure cut out of a photo whose backdrop is not one color. Returns null when the border IS one color (the plain
+   backdrop is handled as before); otherwise the figure's box, and with full its mask */
+function busyCut(im,W,H,full){const N=W*H,L=new Float32Array(N*3);
+  {const T=new Float32Array(N*3);for(let i=0;i<N;i++){const l=C.lab(im[i*4]/255,im[i*4+1]/255,im[i*4+2]/255);T[i*3]=l[0];T[i*3+1]=l[1];T[i*3+2]=l[2];}
+    /* a 5x5 blur: the grain of stone and the speckle of a print are not colors */
+    const R=2,A=new Float32Array(N*3);for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;for(let i=-R;i<=R;i++){const xx=x+i;if(xx<0||xx>=W)continue;const o=(y*W+xx)*3;a+=T[o];b+=T[o+1];c+=T[o+2];m++;}const o=(y*W+x)*3;A[o]=a/m;A[o+1]=b/m;A[o+2]=c/m;}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;for(let i=-R;i<=R;i++){const yy=y+i;if(yy<0||yy>=H)continue;const o=(yy*W+x)*3;a+=A[o];b+=A[o+1];c+=A[o+2];m++;}const o=(y*W+x)*3;L[o]=a/m;L[o+1]=b/m;L[o+2]=c/m;}}
+  const bw=Math.max(4,Math.round(W/40)),B=[];for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(x<bw||x>=W-bw||y<bw||y>=H-bw)B.push(y*W+x);
+  /* one backdrop color? */
+  if(!full){const med=[0,1,2].map(k=>{const a=B.map(j=>L[j*3+k]).sort((p,q)=>p-q);return a[a.length>>1];});let nn=0;for(const j of B)if(Math.hypot(L[j*3]-med[0],L[j*3+1]-med[1],L[j*3+2]-med[2])<=14)nn++;if(nn>=0.93*B.length)return null;}
+  /* the border's colors: k-means, seeded farthest-first */
+  const K=10,cen=[[L[B[0]*3],L[B[0]*3+1],L[B[0]*3+2]]];const dmin=new Float32Array(B.length).fill(1e9);
+  while(cen.length<K){const c=cen[cen.length-1];let bi=0,bd=-1;for(let i=0;i<B.length;i++){const j=B[i],d=(L[j*3]-c[0])**2+(L[j*3+1]-c[1])**2+(L[j*3+2]-c[2])**2;if(d<dmin[i])dmin[i]=d;if(dmin[i]>bd){bd=dmin[i];bi=i;}}if(bd<9)break;const j=B[bi];cen.push([L[j*3],L[j*3+1],L[j*3+2]]);}
+  for(let it=0;it<8;it++){const s=cen.map(()=>[0,0,0,0]);for(const j of B){let b=0,bd=1e9;for(let c=0;c<cen.length;c++){const d=(L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2;if(d<bd){bd=d;b=c;}}s[b][0]+=L[j*3];s[b][1]+=L[j*3+1];s[b][2]+=L[j*3+2];s[b][3]++;}
+    s.forEach((q,c)=>{if(q[3])cen[c]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]];cen[c].n=q[3];});}
+  /* a color only a few border pixels have (a dark crumb on the counter) is not the backdrop: kept, it would let the backdrop run
+     into every dark part of the figure */
+  {const keep=cen.filter(c=>(c.n||0)>=0.02*B.length);if(keep.length){cen.length=0;cen.push(...keep);}}
+  const near=new Uint8Array(N);for(let j=0;j<N;j++){for(let c=0;c<cen.length;c++){if((L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2<81){near[j]=1;break;}}}
+  const bg=new Uint8Array(N),st=[];const push=j=>{if(!bg[j]&&near[j]){bg[j]=1;st.push(j);}};
+  for(let x=0;x<W;x++){push(x);push((H-1)*W+x);}for(let y=0;y<H;y++){push(y*W);push(y*W+W-1);}
+  while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push(j-1);if(x<W-1)push(j+1);if(y>0)push(j-W);if(y<H-1)push(j+W);}
+  /* what is left, less whatever hangs on by a thread (a crumb on the counter touching a boot): eroded, the largest piece kept, grown back */
+  const r=Math.max(1,Math.round(H/400)),er=new Uint8Array(N);
+  for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(bg[j])continue;let ok=1;for(let dy=-r;dy<=r&&ok;dy++)for(let dx=-r;dx<=r;dx++)if(bg[j+dy*W+dx]){ok=0;break;}er[j]=ok;}
+  const lab=new Int32Array(N);let best=0,bn=0,nl=0;for(let j0=0;j0<N;j0++){if(!er[j0]||lab[j0])continue;nl++;let n=0;lab[j0]=nl;st.push(j0);
+    while(st.length){const j=st.pop(),x=j%W;n++;for(const k of [j-1,j+1,j-W,j+W]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===W-1))continue;if(er[k]&&!lab[k]){lab[k]=nl;st.push(k);}}}
+    if(n>bn){bn=n;best=nl;}}
+  if(!bn)return null;
+  const fg=new Uint8Array(N);let x0=W,x1=0,y0=H,y1=0;
+  for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(lab[j]!==best)continue;for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const k=j+dy*W+dx;if(!bg[k])fg[k]=1;}if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  /* backdrop seen through the figure (between the legs, inside a bent arm) is cut off from the border, so the flood never got
+     there: a backdrop-colored patch enclosed by the figure is a hole when it is big (over 0.4% of the figure). A small one may
+     as well be paint the color of the counter, and stays figure */
+  if(full){let na=0;for(let j=0;j<N;j++)if(fg[j])na++;const seen=new Uint8Array(N);
+    for(let j0=0;j0<N;j0++){if(!fg[j0]||!near[j0]||seen[j0])continue;const comp=[j0];seen[j0]=1;for(let h=0;h<comp.length;h++){const j=comp[h],x=j%W;for(const k of [j-1,j+1,j-W,j+W]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===W-1))continue;if(fg[k]&&near[k]&&!seen[k]){seen[k]=1;comp.push(k);}}}
+      if(comp.length>=0.004*na)for(const j of comp)fg[j]=0;}}
+  return {x0:x0-r,y0:y0-r,x1:x1+r,y1:y1+r,fg:full?fg:null};}
 async function readPhoto(file){
   S.photoC=S.photoC||new Map();if(S.photoC.has(file))return S.photoC.get(file);
-  const bmp=await createImageBitmap(file),sc=Math.min(1,1100/bmp.height),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
-  const cv=new OffscreenCanvas(W,H),cx=cv.getContext("2d");cx.drawImage(bmp,0,0,W,H);const im=cx.getImageData(0,0,W,H).data;
+  const bmp=await createImageBitmap(file);let crop=null,busy=null;
+  /* a figure photographed where it stands (a counter, a wall behind it) has no single backdrop color. Then the backdrop is
+     every color found round the photo's border, the figure is the largest thing that is none of them, and the photo is
+     read again closer in, on the figure alone, so a small figure in a big photo is not read at a fraction of its detail */
+  if(!window._spcNoBusy){const sc0=Math.min(1,700/bmp.height),W0=Math.round(bmp.width*sc0),H0=Math.round(bmp.height*sc0);
+    const c0=new OffscreenCanvas(W0,H0),x0c=c0.getContext("2d");x0c.drawImage(bmp,0,0,W0,H0);const r=busyCut(x0c.getImageData(0,0,W0,H0).data,W0,H0);
+    if(r){busy=true;const m=0.05*Math.max(r.x1-r.x0,r.y1-r.y0)+4;crop=[Math.max(0,(r.x0-m)/sc0),Math.max(0,(r.y0-m)/sc0),Math.min(bmp.width,(r.x1+m)/sc0),Math.min(bmp.height,(r.y1+m)/sc0)];}}
+  const sw=crop?crop[2]-crop[0]:bmp.width,sh=crop?crop[3]-crop[1]:bmp.height;
+  const sc=Math.min(1,1100/sh),W=Math.round(sw*sc),H=Math.round(sh*sc);
+  const cv=new OffscreenCanvas(W,H),cx=cv.getContext("2d");if(crop)cx.drawImage(bmp,crop[0],crop[1],sw,sh,0,0,W,H);else cx.drawImage(bmp,0,0,W,H);const im=cx.getImageData(0,0,W,H).data;
+  const cut=busy?busyCut(im,W,H,true):null;
   const L0=new Float32Array(W*H*3);for(let i=0;i<W*H;i++){const l=C.lab(im[i*4]/255,im[i*4+1]/255,im[i*4+2]/255);L0[i*3]=l[0];L0[i*3+1]=l[1];L0[i*3+2]=l[2];}
   const L=new Float32Array(W*H*3),edge=new Float32Array(W*H);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;
@@ -13194,7 +13472,8 @@ async function readPhoto(file){
   const bg=bs.map(a=>a.sort((p,q)=>p-q)[a.length>>1]);
   const fg=new Uint8Array(W*H),rows=new Int32Array(H),cols=new Int32Array(W);
   /* background is backdrop-colored AND joined to the photo's border: white paint inside the figure is figure */
-  {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
+  if(cut&&cut.fg){for(let j=0;j<W*H;j++)if(cut.fg[j]){fg[j]=1;rows[(j/W)|0]++;cols[j%W]++;}}
+  else {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
    const push2=j=>{if(!bgm[j]&&near(j)){bgm[j]=1;st.push(j);}};
    for(let x=0;x<W;x++){push2(x);push2((H-1)*W+x);}for(let y=0;y<H;y++){push2(y*W);push2(y*W+W-1);}
    while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push2(j-1);if(x<W-1)push2(j+1);if(y>0)push2(j-W);if(y<H-1)push2(j+W);}
@@ -13206,7 +13485,7 @@ async function readPhoto(file){
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const j=y*W+x;dt[j]=Math.min(dt[j],dt[j-1]+3,dt[j-W]+3,dt[j-W-1]+4,dt[j-W+1]+4);}
   for(let y=H-2;y>0;y--)for(let x=W-2;x>0;x--){const j=y*W+x;dt[j]=Math.min(dt[j],dt[j+1]+3,dt[j+W]+3,dt[j+W+1]+4,dt[j+W-1]+4);}
   for(let j=0;j<W*H;j++)dt[j]/=3;
-  const ph={W,H,L,edge,fg,dt,box:[x0,y0,x1,y1],name:file.name,rgb:Uint8Array.from(im.filter((_,k)=>k%4!==3))};S.photoC.set(file,ph);return ph;
+  const ph={W,H,L,edge,fg,dt,box:[x0,y0,x1,y1],name:file.name,casual:!!busy,rgb:Uint8Array.from(im.filter((_,k)=>k%4!==3))};S.photoC.set(file,ph);return ph;
 }
 /* the paints, read off the photos: the figure's pixels (not edges, not the backdrop) grouped by color.
    A darker twin of a color is its shadow, a paler one its shine: both fold into it */
@@ -13268,6 +13547,37 @@ async function photoPalette(files){
   out.classify=(l0,l1,l2)=>{let b=0,bd=Infinity;for(let c=0;c<cents.length;c++){const d=(l0-cents[c][0])**2+(l1-cents[c][1])**2+(l2-cents[c][2])**2;if(d<bd){bd=d;b=c;}}return parent[b];};
   return out;
 }
+/* A photo taken by hand is not the flat, level view the figure's own outline is: the phone looks down a little, stands a hand's
+   width away, is turned a few degrees. So for such a photo the camera is found: where it stood (how far round, how high, how
+   near, how tilted) so that the figure seen from there has the photo's outline. The figure is then re-drawn as that camera
+   saw it, and everything that lays photo on figure works on the re-drawn one as it does on a level view.
+   cam: az degrees round from the front (0 front, 180 back, 90 from her left), th degrees above level, R distance (Infinity: far), roll */
+function camAxes(cam){const a=cam.az*Math.PI/180,t=cam.th*Math.PI/180,dir=[Math.sin(a)*Math.cos(t),-Math.cos(a)*Math.cos(t),Math.sin(t)],f=[-dir[0],-dir[1],-dir[2]];
+  let r=[f[1],-f[0],0];const l=Math.hypot(r[0],r[1])||1;r=[r[0]/l,r[1]/l,0];const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  const ro=(cam.roll||0)*Math.PI/180,c=Math.cos(ro),s=Math.sin(ro);return {dir,r:[c*r[0]+s*u[0],c*r[1]+s*u[1],c*r[2]+s*u[2]],u:[-s*r[0]+c*u[0],-s*r[1]+c*u[1],-s*r[2]+c*u[2]]};}
+/* points as the camera sees them: [across, depth (nearer is smaller), up] in the figure's own millimetres at its middle */
+function camWarpPts(cam,ctr,v){const {dir,r,u}=camAxes(cam),o=new Float32Array(v.length),R=cam.R;
+  for(let i=0;i<v.length;i+=3){const x=v[i]-ctr[0],y=v[i+1]-ctr[1],z=v[i+2]-ctr[2],d=x*dir[0]+y*dir[1]+z*dir[2],k=isFinite(R)?R/Math.max(1,R-d):1;
+    o[i]=(x*r[0]+y*r[1]+z*r[2])*k;o[i+1]=-d;o[i+2]=(x*u[0]+y*u[1]+z*u[2])*k;}return o;}
+function camWarpNrm(cam,fn){const {dir,r,u}=camAxes(cam),o=new Float32Array(fn.length);for(let i=0;i<fn.length;i+=3){const x=fn[i],y=fn[i+1],z=fn[i+2];o[i]=x*r[0]+y*r[1]+z*r[2];o[i+1]=-(x*dir[0]+y*dir[1]+z*dir[2]);o[i+2]=x*u[0]+y*u[1]+z*u[2];}return o;}
+/* the camera for a photo, looking from about az: the one whose view of the figure overlaps the photo's cut-out most */
+function camFit(ph,pts,ctr,az){const GH=150,GW=150,[px0,py0,px1,py1]=ph.box,ps=(py1-py0)/GH,pcx=(px0+px1)/2,pm=new Uint8Array(GW*GH);let pn=0;
+  for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++){const x=Math.round(pcx+(gx-GW/2)*ps),y=Math.round(py0+(gy+0.5)*ps);if(x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x]){pm[gy*GW+gx]=1;pn++;}}
+  let H=0;{let z0=Infinity,z1=-Infinity;for(let i=2;i<pts.length;i+=3){if(pts[i]<z0)z0=pts[i];if(pts[i]>z1)z1=pts[i];}H=z1-z0;}
+  const fm=new Uint8Array(GW*GH);
+  const iou=cam=>{const w=camWarpPts(cam,ctr,pts);let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;for(let i=0;i<w.length;i+=3){if(w[i]<u0)u0=w[i];if(w[i]>u1)u1=w[i];if(w[i+2]<v0)v0=w[i+2];if(w[i+2]>v1)v1=w[i+2];}
+    const k=GH/(v1-v0),uc=(u0+u1)/2;fm.fill(0);for(let i=0;i<w.length;i+=3){const gx=Math.round((w[i]-uc)*k+GW/2),gy=Math.round((v1-w[i+2])*k-0.5);if(gx<1||gy<0||gx>=GW-1||gy>=GH)continue;const o=gy*GW+gx;fm[o]=1;fm[o-1]=1;fm[o+1]=1;}
+    let both=0,any=0;for(let i=0;i<GW*GH;i++){const a=fm[i],b=pm[i];if(a|b)any++;if(a&b)both++;}return any?both/any:0;};
+  let best=null;const tryC=c=>{const s=iou(c);if(!best||s>best.iou)best={...c,iou:s};};
+  for(const R of [Infinity,5*H,3*H,2*H])for(let th=0;th<=45;th+=7.5)for(let dl=-22.5;dl<=22.5;dl+=7.5)tryC({az:az+dl,th,R,roll:0});
+  for(let step=4;step>=0.5;step/=2){let moved=true,guard=0;while(moved&&guard++<8){moved=false;const b0=best.iou;
+      for(const [k,d] of [["th",step],["th",-step],["az",step],["az",-step],["roll",step/2],["roll",-step/2]]){const c={az:best.az,th:best.th,R:best.R,roll:best.roll};c[k]+=d;if(c.th<-5||c.th>60||Math.abs(c.roll)>10)continue;tryC(c);}
+      for(const R of [Infinity,8*H,5*H,4*H,3*H,2.5*H,2*H,1.6*H])if(R!==best.R)tryC({az:best.az,th:best.th,R,roll:best.roll});
+      if(best.iou>b0+1e-4)moved=true;}}
+  return best;}
+/* the figure and its pieces as that camera saw them, laid out as a level front view: figView and every face lookup then work unchanged */
+function camFrame(cam,ctr,fv,geos){const w=fv.map(({v,f})=>({v:camWarpPts(cam,ctr,v),f})),V=figView(w,-1);
+  return {V,geos:geos?geos.map(g=>({...g,c:camWarpPts(cam,ctr,g.c),fn:camWarpNrm(cam,g.fn),v:null})):null};}
 /* the figure seen from its side: camera on +x (d=1) or -x (d=-1). Same layout as figView, with y across */
 function figViewSide(fv,d){const sw=fv.map(({v,f})=>{const w=new Float32Array(v.length);for(let i=0;i<v.length;i+=3){w[i]=d*v[i+1];w[i+1]=-d*v[i];w[i+2]=v[i+2];}return {v:w,f};});
   /* in the swapped frame x across is d*y and the camera sits on -y: figView(.., -1) */
@@ -13293,9 +13603,37 @@ async function photoProject(files,fig,active,regM){
   const fv=fig.map(p=>({v:C.xf(p.M,p.m.v),f:p.m.f})),views={"-1":figView(fv,-1),"1":figView(fv,1)};
   const photos=[];for(const f of files.slice(0,6))photos.push(await readPhoto(f));
   const iF=photos.findIndex(ph=>/front/i.test(ph.name)),iB=photos.findIndex(ph=>/back|rear|behind/i.test(ph.name));
-  const use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
+  /* hand-held photos: the camera each was taken from (see camFit) */
+  const cctr=[0,0,0],cpts=(()=>{let n=0,b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];fv.forEach(({v})=>{n+=v.length/3;for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<b[k])b[k]=v[i+k];if(v[i+k]>b[3+k])b[3+k]=v[i+k];}});for(let k=0;k<3;k++)cctr[k]=(b[k]+b[3+k])/2;
+    const st=Math.max(1,Math.floor(n/45000)),o=[];fv.forEach(({v})=>{for(let i=0;i<v.length;i+=3*st)o.push(v[i],v[i+1],v[i+2]);});return Float32Array.from(o);})();
+  const fits=new Map(),fitOf=(pIdx,az)=>{const k=pIdx+":"+az;if(!fits.has(k))fits.set(k,camFit(photos[pIdx],cpts,cctr,az));return fits.get(k);};
+  const frames=new Map(),azOf=(axis,d)=>axis==="y"?(d<0?0:180):(d>0?90:-90);
+  const vwFor=(pIdx,axis,d)=>{if(!photos[pIdx].casual||window._spcNoCam)return viewOf(axis,d);const az=azOf(axis,d),k=pIdx+":"+az;
+    if(!frames.has(k)){const cam=fitOf(pIdx,az),fr=camFrame(cam,cctr,fv,geos);frames.set(k,{V:fr.V,geos:fr.geos,cam,h:(X,Y)=>X,dp:(X,Y)=>Y,cs:(g,t)=>-g.fn[t*3+1]});}return frames.get(k);};
+  let use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
   /* side photos (left / right in the name) come after front and back, which tell which side each one shows */
-  const sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
+  let sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
+  /* photos straight off a phone say nothing in their names. Then each photo's outline is laid on the figure's from the front, the
+     back and both sides, and it is the view it overlaps best. Front and back outlines are mirror images of each other: where the
+     figure is too even-sided for that to tell, the front is the photo with more going on in its top fifth (a face, not the back of a head) */
+  let sideKnown=null;
+  if(photos.length>1&&!photos.some(ph=>/front|back|rear|behind|left|right|side/i.test(ph.name))&&!window._spcNoAutoView){
+    const sv={"1":figViewSide(fv,1),"-1":figViewSide(fv,-1)};
+    const iou=(ph,V)=>{const [px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let both=0,any=0;
+      const hw=Math.max((V.fx1-V.fx0)/2,(px1-px0)/2/s)+4;
+      for(let ry=V.fy0;ry<=V.fy1;ry+=3)for(let rx=Math.round(fcx-hw);rx<=fcx+hw;rx+=3){const a=rx>=0&&rx<V.RW&&V.dep[ry*V.RW+rx]<Infinity;const x=Math.round(pcx+(rx-fcx)*s),y=Math.round(py0+(ry-V.fy0)*s),b=x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x]===1;if(a||b)any++;if(a&&b)both++;}
+      return any?both/any:0;};
+    const sc=[];for(let i=0;i<photos.length;i++){const ph=photos[i];if(ph.casual&&!window._spcNoCam){const f=fitOf(i,0).iou;sc.push({f,b:f,l:fitOf(i,90).iou,r:fitOf(i,-90).iou});await tick();}else sc.push({f:iou(ph,views["-1"]),b:iou(ph,views["1"]),l:iou(ph,sv["1"]),r:iou(ph,sv["-1"])});}
+    const busy=ph=>{const [px0,py0,px1,py1]=ph.box,y1=py0+0.2*(py1-py0);let n=0,m=[0,0,0];for(let y=py0;y<y1;y+=2)for(let x=px0;x<=px1;x+=2){const j=y*ph.W+x;if(!ph.fg[j])continue;n++;for(let k=0;k<3;k++)m[k]+=ph.L[j*3+k];}if(!n)return 0;m=m.map(x=>x/n);let v=0;
+      for(let y=py0;y<y1;y+=2)for(let x=px0;x<=px1;x+=2){const j=y*ph.W+x;if(!ph.fg[j])continue;v+=Math.hypot(ph.L[j*3]-m[0],ph.L[j*3+1]-m[1],ph.L[j*3+2]-m[2]);}return v/n;};
+    const wide=[],narrow=[];sc.forEach((q,i)=>(Math.max(q.f,q.b)>=Math.max(q.l,q.r)?wide:narrow).push(i));
+    if(wide.length){let F=wide[0],B=wide.length>1?wide[1]:-1;
+      if(B>=0){const d=(sc[F].f+sc[B].b)-(sc[F].b+sc[B].f);if(d<-0.03||(Math.abs(d)<=0.03&&busy(photos[B])>busy(photos[F]))){const t=F;F=B;B=t;}}
+      else if(sc[F].b>sc[F].f+0.03){B=F;F=-1;}
+      use=[];if(F>=0)use.push([F,-1]);if(B>=0)use.push([B,1]);
+      sides=narrow.slice();sideKnown=new Map(narrow.map(i=>[i,sc[i].l>=sc[i].r?1:-1]));
+      (window._spcDbg=window._spcDbg||{}).autoView=photos.map((ph,i)=>ph.name+":"+(i===F?"front":i===B?"back":sideKnown.has(i)?(sideKnown.get(i)>0?"side+x":"side-x"):"unused")+" "+[sc[i].f,sc[i].b,sc[i].l,sc[i].r].map(x=>x.toFixed(2)).join("/"));
+      log("Views read from the photos themselves: "+photos.map((ph,i)=>ph.name+" = "+(i===F?"front":i===B?"back":sideKnown.has(i)?(sideKnown.get(i)>0?"her left side":"her right side"):"not used")).join(", ")+".");}}
   const rgb=new Float32Array(S.nFaces*3).fill(-1),tru=new Float32Array(S.nFaces*3).fill(-1),wt=new Float32Array(S.nFaces);let pal=null;try{pal=await photoPalette(files);}catch(e){}
   /* each photo pixel read as a paint. Glare on a gloss black reads as a gray paint (silver): a gray patch that is
      mostly ringed by black, within a few percent of the photo, is the black's glare. A silver belt is wide and stays */
@@ -13340,7 +13678,7 @@ async function photoProject(files,fig,active,regM){
     pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
     return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
-    for(const g of geos){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
+    for(const g of (vw.geos||geos)){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
         let H2=H,Z2=Z;if(ft){const u=H-ft.ch,w=Z-ft.cz;H2=ft.ch+ft.sc*(ft.co*u-ft.si*w)+ft.dh;Z2=ft.cz+ft.sc*(ft.si*u+ft.co*w)+ft.dz;}
@@ -13350,11 +13688,14 @@ async function photoProject(files,fig,active,regM){
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
     await tick();return n?agree/n:0;};
   if(pal&&pal.classify)for(let i=0;i<photos.length;i++){classOf(i,0);await tick();}
-  for(const [pIdx,d] of use)await paint(pIdx,viewOf("y",d),false);
+  for(const [pIdx,d] of use)await paint(pIdx,vwFor(pIdx,"y",d),false);
   /* each side photo: whichever side of the figure it agrees with where front/back already saw */
-  const sideUse=[];for(const i of sides){const a=await paint(i,viewOf("x",1),true),b=await paint(i,viewOf("x",-1),true);sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
+  const sideUse=[];for(const i of sides){const a=await paint(i,vwFor(i,"x",1),true),b=await paint(i,vwFor(i,"x",-1),true);if(sideKnown&&sideKnown.has(i)){const d=sideKnown.get(i);sideUse.push([i,d,d>0?a:b]);}else sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
   (window._spcDbg=window._spcDbg||{}).sides=sideUse.map(([i,d,a])=>photos[i].name+":"+d+":"+a.toFixed(2));
-  if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,viewOf("x",d),false);
+  if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,vwFor(i,"x",d),false);
+  /* which photo is which view, and its camera: the per-piece guide that follows uses the same */
+  S.photoViews={use:use.map(u2=>u2.slice()),cams:use.map(([i,d])=>photos[i].casual&&!window._spcNoCam?fitOf(i,azOf("y",d)):null)};
+  (window._spcDbg=window._spcDbg||{}).cams=[...fits].map(([k,c])=>photos[+k.split(":")[0]].name+" az"+k.split(":")[1]+": iou "+c.iou.toFixed(3)+" az "+c.az.toFixed(1)+" up "+c.th.toFixed(1)+" R "+(isFinite(c.R)?c.R.toFixed(0):"far")+" roll "+c.roll.toFixed(1));
   /* what a photo really saw, and the photo's own color there (not the palette color): kept for the per-area vote */
   S.photoSeen=Uint8Array.from(wt,w=>w>0?1:0);S.photoTrue=tru;S.photoWt=wt;
   /* unseen faces: the nearest seen face's color */
@@ -13399,6 +13740,9 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
   else if(photos.length>=2&&(isFront(photos[1])&&!isFront(photos[0])||isBack(photos[0])&&!isBack(photos[1]))){use.push([1,-1],[0,1]);}
   else if(photos.length===1)use.push([0,score[0][-1]<=score[0][1]*1.1?-1:1]);
   else{const a=score[0][-1]+score[1][1],b=score[0][1]+score[1][-1];if(a<=b)use.push([0,-1],[1,1]);else use.push([0,1],[1,-1]);}
+  /* the views were already worked out when the photos were first laid on (unnamed phone photos, hand-held cameras): the same here */
+  const camFr=new Map();if(S.photoViews&&S.photoViews.use.every(u2=>u2[0]<photos.length)){use.length=0;S.photoViews.use.forEach((u2,k)=>{use.push(u2.slice());const cam=S.photoViews.cams[k];
+      if(cam){let b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];fv.forEach(({v})=>{for(let i=0;i<v.length;i+=3)for(let j=0;j<3;j++){if(v[i+j]<b[j])b[j]=v[i+j];if(v[i+j]>b[3+j])b[3+j]=v[i+j];}});camFr.set(u2[0],camFrame(cam,[(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2],fv,geo));}});}
   dbg.photos=photos.map((ph,i)=>({name:ph.name,size:[ph.W,ph.H],box:ph.box,score:[+score[i][-1].toFixed(1),+score[i][1].toFixed(1)]}));
   dbg.use=use;dbg.fits=[];
   /* per face and color: how far the photo is from that color, looking a few pixels round the spot, so a
@@ -13406,8 +13750,8 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
   const R0=S.regions.length,dist=new Float32Array(S.nFaces*R0).fill(40),w=new Float32Array(S.nFaces),sure=new Float32Array(S.nFaces*2).fill(-1);
   const offs=[[0,0]];for(const r of [2,4])for(let k=0;k<8;k++)offs.push([Math.round(r*Math.cos(k*Math.PI/4)),Math.round(r*Math.sin(k*Math.PI/4))]);
   const fitsOK=[],calS=photos.map(()=>({}));
-  for(const [pIdx,d] of use){const ph=photos[pIdx],V=views[d],toP=mapper(ph,V),R=Math.round(0.035*ph.H);
-    for(const g of geo){const o=S.offs[g.pi],svAll=seenBy(g,V,toP);
+  for(const [pIdx,d] of use){const ph=photos[pIdx],cf=camFr.get(pIdx),V=cf?cf.V:views[d],toP=mapper(ph,V),R=Math.round(0.035*ph.H);
+    for(const g of (cf?cf.geos:geo)){const o=S.offs[g.pi],svAll=seenBy(g,V,toP);
       /* a long piece (a whole leg, an arm) is lined up in sections: the boot can sit differently from the thigh */
       let z0=Infinity,z1=-Infinity;svAll.forEach(s=>{const z=g.c[s[0]*3+2];if(z<z0)z0=z;if(z>z1)z1=z;});
       const nch=Math.max(1,Math.min(3,Math.round((z1-z0)/35)));

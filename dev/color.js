@@ -24,7 +24,7 @@ const OWNED=[
 ["10601","PLA Basic","Blue","#0A2989","GFA00"],["10101","PLA Basic","Black","#000000","GFA00"],
 ["10103","PLA Basic","Gray","#8E9089","GFA00"],["10200","PLA Basic","Red","#C12E1F","GFA00"],
 ["10501","PLA Basic","Bambu Green","#00AE42","GFA00"],["10100","PLA Basic","Jade White","#FFFFFF","GFA00"],
-["10700","PLA Basic","Purple","#5E43B7","GFA00"],["10400","PLA Basic","Yellow","#F4EE2A","GFA00"],
+["10700","PLA Basic","Purple","#5E43B7","GFA00"],["10701","PLA Basic","Indigo Purple","#482960","GFA00"],["10400","PLA Basic","Yellow","#F4EE2A","GFA00"],
 ["10402","PLA Basic","Sunflower Yellow","#FEC600","GFA00"],["10604","PLA Basic","Cobalt Blue","#0056B8","GFA00"],
 ["10105","PLA Basic","Dark Gray","#545454","GFA00"],["10201","PLA Basic","Beige","#F7E6DE","GFA00"],
 ["10800","PLA Basic","Brown","#9D432C","GFA00"],["10102","PLA Basic","Silver","#A6A9AA","GFA00"],
@@ -499,9 +499,11 @@ async function registerPart(part,fig,G,tick0,cell,accept,fine){ /* find where a 
 }
 
 function faceNormals(m,M){const v=M?xf(M,m.v):m.v,f=m.f,n=f.length/3,o=new Float32Array(n*3);
+  /* a piece the plate shows mirrored is wound the other way round once placed: its faces still face out */
+  const flip=M&&(M[0]*(M[5]*M[10]-M[9]*M[6])-M[4]*(M[1]*M[10]-M[9]*M[2])+M[8]*(M[1]*M[6]-M[5]*M[2]))<0?-1:1;
   for(let t=0;t<n;t++){const i=f[t*3]*3,j=f[t*3+1]*3,k=f[t*3+2]*3;
     const ux=v[j]-v[i],uy=v[j+1]-v[i+1],uz=v[j+2]-v[i+2],wx=v[k]-v[i],wy=v[k+1]-v[i+1],wz=v[k+2]-v[i+2];
-    let x=uy*wz-uz*wy,y=uz*wx-ux*wz,z=ux*wy-uy*wx;const l=Math.hypot(x,y,z)||1;o[t*3]=x/l;o[t*3+1]=y/l;o[t*3+2]=z/l;}
+    let x=uy*wz-uz*wy,y=uz*wx-ux*wz,z=ux*wy-uy*wx;const l=(Math.hypot(x,y,z)||1)*flip;o[t*3]=x/l;o[t*3+1]=y/l;o[t*3+2]=z/l;}
   return o;}
 
 /* ---------- colored source -> point cloud ---------- */
