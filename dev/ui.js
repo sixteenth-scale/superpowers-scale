@@ -4294,7 +4294,7 @@ q("spcSave").onclick=async()=>{
     const blob=await C.save3MF({project:S.project,parts:list},fils,states);
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=S.targetName.replace(/\.\w+$/,"").replace(/_color$/,"")+"_color.3mf";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-    log(`Saved ${a.download} — ${list.length} piece${list.length>1?"s":""} painted, everything else untouched.`+(globalThis._spcPlateNote||"")+`\n`+(p1s?`Print profile "Figure 0.2 nozzle HQ" written in (P1S, 0.2 nozzle, 0.08 mm layers). `:`The project's own printer and preset are kept. `)+`Your standard is written in: 4 walls, 0.8 mm top shell, no flushing into infill, no raft, outer brim, supports in filament ${globalThis._spcSupportSlot}. Open the file and accept the project settings.\n`+
+    log(`Saved ${a.download} — ${list.length} piece${list.length>1?"s":""} painted, everything else untouched.`+(globalThis._spcPlateNote||"")+`\n`+(p1s?`Print profile "Figure 0.2 nozzle HQ" written in (P1S, 0.2 nozzle, 0.08 mm layers). `:`The project's own printer and preset are kept. `)+`Your standard is written in: 4 walls, 0.8 mm top shell, no flushing into infill, no raft, outer brim, slim tree supports in filament ${globalThis._spcSupportSlot}, topmost surface ironed. Open the file and accept the project settings.\n`+
       fils.map((f,i)=>`Filament ${i+1}: ${f.keep?"(already in project) "+f.hex:C.fname(f)+" "+f.hex}`).join("\n"));
     /* pieces that got no paint print whole in the filament the project gives them (often filament 1): say so */
     const bare=[...new Set(S.parts.filter((p,pi)=>pi!==S.figPart&&!list.includes(p)).map(p=>p.name.replace(/\.stl$/i,"")))];
