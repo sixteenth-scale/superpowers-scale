@@ -2295,9 +2295,17 @@ function headFix(active,regM,hid,L){const rep=[];
     S.skinReg=F;
     /* the face takes the face filament when one is on the shelf */
     {const j=C.PAL.findIndex(f=>f.skin&&f.owned!==false);if(j>=0&&S.regions[F]){S.regions[F].fil=j;S.regions[F].skin=true;rep.push('skin -> '+C.fname(C.PAL[j]));}}
+    /* a colored model's own third color on the head — a mask across the eyes, a headband — is neither hair nor skin: a patch
+       of a real color (not the hair's, not the skin's) is left out of all that follows */
+    const prot=new Uint8Array(n);if(S.colored&&!window._spcNoHeadMask){const lH=C.lab(...S.regions[H].rgb),lF=C.lab(...S.regions[F].rgb),seen=new Uint8Array(n);let pa=0;
+      for(let s0=0;s0<n;s0++){if(seen[s0]||hid[o+s0])continue;const X=S.label[o+s0];if(X<0||X===H||X===F||!S.regions[X]||!S.regions[X].rgb){seen[s0]=1;continue;}const lx=C.lab(...S.regions[X].rgb);
+        if(Math.hypot(lx[1],lx[2])<15||C.dE(lx,lH)<25||C.dE(lx,lF)<20){seen[s0]=1;continue;}const c=[s0];seen[s0]=1;let ar=0;
+        for(let h=0;h<c.length;h++){const t=c[h];ar+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&S.label[o+u]===X){seen[u]=1;c.push(u);}}}
+        if(ar>=6){for(const t of c)prot[t]=1;pa+=ar;}}
+      if(pa)rep.push('kept its own color '+pa.toFixed(0)+' mm2');}
     /* hair: joined to the crown, not skin */
     const hair=new Uint8Array(n),q=[];for(let t=0;t<n;t++)if(!hid[o+t]&&g.c[t*3+2]>z1-0.08*H_&&S.label[o+t]===H){hair[t]=1;q.push(t);}
-    for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hair[u]||S.label[o+u]===F)continue;hair[u]=1;q.push(u);}}
+    for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hair[u]||prot[u]||S.label[o+u]===F)continue;hair[u]=1;q.push(u);}}
     /* skin specks in the hair: every skin patch but the face itself that lies mostly against hair */
     {const seen=new Uint8Array(n),comps=[];
      for(let s0=0;s0<n;s0++){if(seen[s0]||S.label[o+s0]!==F)continue;const c=[s0];seen[s0]=1;let ar=0,bh=0,bt=0;
@@ -2352,7 +2360,7 @@ function headFix(active,regM,hid,L){const rep=[];
      for(let s0=0;s0<n;s0++){if(seen[s0]||hair[s0]||S.label[o+s0]!==F)continue;const c=[s0];seen[s0]=1;let ar=0;
        for(let h=0;h<c.length;h++){const t=c[h];ar+=A[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&!hair[u]&&S.label[o+u]===F){seen[u]=1;c.push(u);}}}comps.push({c,ar});}
      comps.sort((a,b)=>b.ar-a.ar);let nf=0;for(const cp of comps.slice(1)){let vis2=0;for(const t of cp.c)if(!hid[o+t])vis2+=A[o+t];if(vis2<0.03*vis||cp.ar<0.25*comps[0].ar){for(const t of cp.c)hair[t]=1;nf+=cp.c.length;}}
-     let ns=0;for(let pass=0;pass<20;pass++){let ch=0;for(let t=0;t<n;t++){if(hair[t]||S.label[o+t]===F)continue;let vh=0,vf=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(hair[u])vh++;else if(S.label[o+u]===F)vf++;}
+     let ns=0;for(let pass=0;pass<20;pass++){let ch=0;for(let t=0;t<n;t++){if(hair[t]||prot[t]||S.label[o+t]===F)continue;let vh=0,vf=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(hair[u])vh++;else if(S.label[o+u]===F)vf++;}
        if(vh>vf&&vh>0){hair[t]=1;ch++;}else if(vf>0){S.label[o+t]=F;ch++;}}ns+=ch;if(!ch)break;}
      /* and hair islands lying mostly in the skin (a patch under the jaw) are skin */
      {const sn=new Uint8Array(n);let ni=0;for(let s0=0;s0<n;s0++){if(!hair[s0]||sn[s0])continue;const c=[s0];sn[s0]=1;let ar=0,bs=0,bt=0;
