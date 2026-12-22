@@ -24,7 +24,7 @@ const OWNED=[
 ["10601","PLA Basic","Blue","#0A2989","GFA00"],["10101","PLA Basic","Black","#000000","GFA00"],
 ["10103","PLA Basic","Gray","#8E9089","GFA00"],["10200","PLA Basic","Red","#C12E1F","GFA00"],
 ["10501","PLA Basic","Bambu Green","#00AE42","GFA00"],["10100","PLA Basic","Jade White","#FFFFFF","GFA00"],
-["10700","PLA Basic","Purple","#5E43B7","GFA00"],["10400","PLA Basic","Yellow","#F4EE2A","GFA00"],
+["10700","PLA Basic","Purple","#5E43B7","GFA00"],["10701","PLA Basic","Indigo Purple","#482960","GFA00"],["10400","PLA Basic","Yellow","#F4EE2A","GFA00"],
 ["10402","PLA Basic","Sunflower Yellow","#FEC600","GFA00"],["10604","PLA Basic","Cobalt Blue","#0056B8","GFA00"],
 ["10105","PLA Basic","Dark Gray","#545454","GFA00"],["10201","PLA Basic","Beige","#F7E6DE","GFA00"],
 ["10800","PLA Basic","Brown","#9D432C","GFA00"],["10102","PLA Basic","Silver","#A6A9AA","GFA00"],
@@ -499,9 +499,11 @@ async function registerPart(part,fig,G,tick0,cell,accept,fine){ /* find where a 
 }
 
 function faceNormals(m,M){const v=M?xf(M,m.v):m.v,f=m.f,n=f.length/3,o=new Float32Array(n*3);
+  /* a piece the plate shows mirrored is wound the other way round once placed: its faces still face out */
+  const flip=M&&(M[0]*(M[5]*M[10]-M[9]*M[6])-M[4]*(M[1]*M[10]-M[9]*M[2])+M[8]*(M[1]*M[6]-M[5]*M[2]))<0?-1:1;
   for(let t=0;t<n;t++){const i=f[t*3]*3,j=f[t*3+1]*3,k=f[t*3+2]*3;
     const ux=v[j]-v[i],uy=v[j+1]-v[i+1],uz=v[j+2]-v[i+2],wx=v[k]-v[i],wy=v[k+1]-v[i+1],wz=v[k+2]-v[i+2];
-    let x=uy*wz-uz*wy,y=uz*wx-ux*wz,z=ux*wy-uy*wx;const l=Math.hypot(x,y,z)||1;o[t*3]=x/l;o[t*3+1]=y/l;o[t*3+2]=z/l;}
+    let x=uy*wz-uz*wy,y=uz*wx-ux*wz,z=ux*wy-uy*wx;const l=(Math.hypot(x,y,z)||1)*flip;o[t*3]=x/l;o[t*3+1]=y/l;o[t*3+2]=z/l;}
   return o;}
 
 /* ---------- colored source -> point cloud ---------- */
@@ -798,7 +800,10 @@ function paintStrings(p,states,M){const _t0=performance.now();let _pa=0;
     if(kids.every(k=>k.leaf!==undefined&&k.leaf===kids[0].leaf))return {leaf:kids[0].leaf};return {kids};}
   /* straight paint lines (see straightLines): the side of each smoothed border decides the paint */
   const SL=straightLines(wv,W.f,states,{sigma:+(globalThis._spcLineSigma||1.0),snap:/(torso|chest|body)/i.test(p.name||""),snapR:0.7,snapW:0.7,snapOnly:globalThis._spcSnapStates||null}); /* (crease snapping on the torso's emblem; limbs' stripes are drawn on their cords already) */
-  const needs=t=>SL.inBand[t]===1;
+  /* faces nobody sees once the figure is together (a peg, a socket, a cut face) are not drawn fine: a color line there is
+     refined to a twentieth of a millimetre for nothing, and on a flat cut face that is minutes of work and megabytes of file */
+  const HID=(()=>{try{const h=globalThis._spcHidOf?globalThis._spcHidOf(p):null;return h&&h.length===states.length?h:null;}catch(e){return null;}})();
+  const needs=t=>SL.inBand[t]===1&&!(HID&&HID[t]);
   /* strokes: piping laid as a line of one width along a smooth centre line. Near a stroke the paint is decided
      exactly by the distance to that line (within half the width it is the stroke's paint; on the faces the stroke
      owns, anything else is the paint round it), so its edges are true parallel curves at any resolution. */
@@ -1018,7 +1023,10 @@ async function save3MF(S,fils,faceState){
       /* replace from the back so earlier offsets stay valid */
       const spans=meshSpans(xml);
       list.sort((a,b)=>spans.get(b.p.src.id).from-spans.get(a.p.src.id).from);
-      for(const {p,pi} of list){const sp=spans.get(p.src.id);
+      /* one mesh used by two pieces on the plate (both thighs, one mirrored) is written once: writing it for each piece in turn
+         cut the second into the first and left a file with no readable geometry */
+      const done=new Set();
+      for(const {p,pi} of list){if(done.has(p.src.id))continue;if(!faceState[pi]&&list.some(q=>q.p.src.id===p.src.id&&faceState[q.pi]))continue;done.add(p.src.id);const sp=spans.get(p.src.id);
         xml=xml.slice(0,sp.from)+meshXML(p.m0||p.m,paintStrings(p,faceState[pi],p.M),!p.subdivided||!!p.m0,xml,sp)+xml.slice(sp.to);}
       files.set(path,xml);}
     /* PLATES BY COLOUR. Every colour on a layer beyond the first costs a filament change, and a plate pays it on every layer the
@@ -1065,6 +1073,10 @@ async function save3MF(S,fils,faceState){
     if(msb){let t=new TextDecoder().decode(msb);
       t=t.replace(/(key="filament_maps" value=")([^"]*)"/g,(m,a,v)=>{const s=v.trim().split(/\s+/);while(s.length<fils.length)s.push(s[s.length-1]||"1");return a+s.slice(0,fils.length).join(" ")+'"';});
       t=t.replace(/(key="filament_volume_maps" value=")([^"]*)"/g,(m,a,v)=>{const s=v.trim().split(/\s+/);while(s.length<fils.length)s.push(s[s.length-1]||"0");return a+s.slice(0,fils.length).join(" ")+'"';});
+      /* each piece's own support filament (see ui.js): written on the piece, where Bambu Studio keeps a per-object setting */
+      const sb=globalThis._spcSupportBy;if(sb&&sb.size)t=t.replace(/(<object id="(\d+)">)([\s\S]*?)(?=<part |<\/object>)/g,(m,head,id,body)=>{const sl=sb.get(id);if(!sl)return m;
+          body=body.replace(/\s*<metadata key="support_(interface_)?filament" value="[^"]*"\/>/g,"");const ind=(/\n(\s*)<metadata /.exec(body)||[0,"    "])[1];
+          return head+body.replace(/\s*$/,"")+`\n${ind}<metadata key="support_filament" value="${sl}"/>\n${ind}<metadata key="support_interface_filament" value="${sl}"/>\n${ind}`;});
       files.set("Metadata/model_settings.config",t);}
     const ps=applyFigureProfile(setFilaments(JSON.parse(JSON.stringify(pr.ps||minimalSettings([{hex:"#FFFFFF",vendor:"Bambu Lab",fid:"GFA00",type:"PLA Basic"}]))),fils));
     /* a slot nothing is painted with, of a type Bambu Studio warns about under a 0.2 nozzle (translucent, silk, metal...),

@@ -124,7 +124,7 @@ function ready(){
 /* ---------- set up target: geometry, viewer, existing paint ---------- */
 function setupTarget(){
   const t=S.target; S.parts=t.parts; S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
-  S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;
+  S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;S.asm=null;
   const nPl=new Set(t.parts.map(p=>p.plate||0)).size;
   S.on=nPl>1?new Set():new Set(t.parts.map((_,i)=>i));S.figPart=-1;S.isolate=-1;
   /* a piece named like the project is the whole figure, already in the file */
@@ -195,7 +195,7 @@ function renderPieces(){
 }
 
 /* ---------- color it ---------- */
-q("spcGo").onclick=()=>run().catch(e=>{q("spcGo").disabled=false;console.error(e);
+q("spcGo").onclick=()=>run().catch(e=>{q("spcGo").disabled=false;console.error(e);console.log("PS STACKTRACE "+(e&&e.stack||"").replace(/\n/g," | ").slice(0,900));
   if(e.url){q("spcLog").innerHTML=`<span class="err">${esc(e.message)}</span>\n1. <a href="${esc(e.url)}" target="_blank" rel="noopener">Download the painted figure</a> (a .glb file — no extra Meshy credits)\n2. Drop it into box 3\n3. Click Color it again`;return;}
   log(e.message||String(e),true);});
 /* ---- test-harness checkpoints: the run's state is stored in the browser's own database at two points, so a later run of
@@ -237,6 +237,23 @@ async function run(){S.patterned=false;
   /* figure: box 2, or the model itself */
   var active=[...S.on].filter(i=>i!==S.figPart).sort((a,b)=>a-b);
   if(!active.length)throw new Error("No pieces are ticked to color.");
+  /* photos, no colored model, no one-piece figure, and the pieces lying on the plate: they are put together as the figure by
+     their own connectors (assemble.js), and from here on sit assembled */
+  if(!S.colored&&S.images.length&&!S.figure&&S.figPart<0&&!window._spcUseMeshy&&active.length>1&&!window._spcNoAssemble){
+    let z0=Infinity;const zs=active.map(i=>{const p=S.parts[i],v=C.xf(p.M,p.m.v);let m=Infinity;for(let k=2;k<v.length;k+=3)if(v[k]<m)m=v[k];z0=Math.min(z0,m);return m;});
+    if(zs.filter(z=>z<z0+1.5).length>active.length*0.6){logS("No one-piece figure: putting the pieces together by their pegs and sockets…");await tick();await new Promise(r=>setTimeout(r,30));
+      const r=spcAssemble(active.map(i=>({name:S.parts[i].name,v:(S.parts[i].m0||S.parts[i].m).v,f:(S.parts[i].m0||S.parts[i].m).f,M:S.parts[i].M})));
+      (window._spcDbg=window._spcDbg||{}).assemble=r.notes;
+      if(!r.ok)throw new Error("The pieces are laid out on the plate and could not be put together as the figure ("+r.notes[r.notes.length-1]+"). Add the one-piece sculpt the figure was parted from (box 2).");
+      const out=new Set(),vo=new Map();active.forEach((pi,k)=>{const p=S.parts[pi];if(r.T[k]){p.Mplate=p.M;p.M=r.T[k];if(r.variantOf[k]>=0)vo.set(pi,active[r.variantOf[k]]);}else out.add(pi);});
+      S.asm={out:[...out],variantOf:[...vo]};rebuildIndex();showViewer(false);
+      const nm=i=>S.parts[i].name.replace(/\.stl$/i,"");
+      log(`Put together from the plate: ${active.length-out.size} pieces.`+(vo.size?` Second versions of a part (${[...vo.keys()].map(nm).join(", ")}) are painted like the first.`:"")+(out.size?` Left as they are: ${[...out].map(nm).join(", ")}.`:""));}}
+  /* what the assembly left out (pins, a loose accessory) is not colored from the photos; a second version of a part is colored, but is not part of the figure the photos are laid on */
+  var asmVar=new Map(S.asm?S.asm.variantOf:[]);
+  if(S.asm&&S.asm.out.length){const o=new Set(S.asm.out);active=active.filter(i=>!o.has(i));}
+  /* a second version of a part sits in the same place as the first: it is not run through the coloring at all, and at the end takes the first one's paint, spot for spot */
+  active=active.filter(i=>!asmVar.has(i));
   let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
@@ -548,9 +565,15 @@ async function run(){S.patterned=false;
   /* checkpoint A: the pieces placed, colored and solved, before the finishing passes (test harness only: a later run can resume here) */
   if(_res==='A'){const r=await ckLoad('A');({hid,active,gnd,regM,photo,L,k,lab,W,slots,flags}=r.locals);}
   else if(!_res&&window._spcCkptSave)await ckSave('A',{hid,active,gnd,regM,photo,L,k,lab,W,slots,flags});
+  if(window._spcHook)window._spcHook('A',S,hid);
   if(_res!=='B'){
   const _post=((window._spcDbg=window._spcDbg||{}).post=[]);let _pt=performance.now(),_pk=0;const _PN=66;
-  const stepT=async(tag)=>{if(window._spcSnap)window._spcSnap('step:'+tag,S.label,x=>S.regions[x]&&S.regions[x].rgb,hid);_post.push([tag,Math.round(performance.now()-_pt)]);_pk++;logS("Finishing the paint… ("+_pk+"/"+_PN+")",_pk/_PN);await tick();_pt=performance.now();};
+  /* photos taken by hand of a figure of any kind (a dress, bare legs, a cowl): the steps that assume a costume of gloves, boots and
+     cuffs, or that copy one limb's paint to its twin before the photos have had their say, stand aside; the photos, the sculpted
+     areas and the creases decide */
+  const cz=!!(S.photoOnlyRun&&S.photoCasual&&!window._spcNoCasual);
+  const labA=cz?S.label.slice():null,rgbA=cz?S.regions.map(r=>r.rgb?r.rgb.slice():null):null;
+  const stepT=async(tag)=>{if(window._spcSnap)window._spcSnap('step:'+tag,S.label,x=>S.regions[x]&&S.regions[x].rgb,hid);if(window._spcHook)window._spcHook('step:'+tag,S);_post.push([tag,Math.round(performance.now()-_pt)]);_pk++;logS("Finishing the paint… ("+_pk+"/"+_PN+")",_pk/_PN);await tick();_pt=performance.now();};
   await stepT('groundFill active gnd');
   groundFill(active,gnd);
   await stepT('if window _spcNoHidAreas hiddenToAreas a');
@@ -560,7 +583,7 @@ async function run(){S.patterned=false;
   await stepT('const before S label slice');
   {const before=S.label.slice();
   await stepT('if window _spcNoTwin twinCopy active reg');
-  if(!window._spcNoTwin)await twinCopy(active,regM,hid);
+  if(!window._spcNoTwin&&!cz)await twinCopy(active,regM,hid);
   await stepT('if window _spcNoMirror mirrorAreas activ');
   if(!window._spcNoMirror)mirrorAreas(active,regM,hid);
   smoothHems(active); /* again: a piece repainted from its twin carries the twin's hem, settled on this mesh */
@@ -609,13 +632,16 @@ async function run(){S.patterned=false;
   await stepT('if window _spcNoGrayShine grayShine acti');
   if(!window._spcNoGrayShine)grayShine(active);
   await stepT('if window _spcNoGlove gloveTrim active r');
-  if(!S.patterned)if(!window._spcNoGlove)gloveTrim(active,regM);
+  if(!S.patterned)if(!window._spcNoGlove&&!cz)gloveTrim(active,regM);
   await stepT('if window _spcNoTwinMatch twinMatch acti');
-  if(!window._spcNoTwinMatch)twinMatch(active,regM);
+  if(!window._spcNoTwinMatch&&!cz)twinMatch(active,regM);
   await stepT('pinColors active hid regM');
   pinColors(active,hid,regM);
   await stepT('if window _spcNoHead try headFix active ');
-  if(!window._spcNoHead)try{headFix(active,regM,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
+  if(!window._spcNoHead&&!cz)try{headFix(active,regM,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
+  /* (hand-held photos) the skin paint is the light, warm paint the head wears: it goes on the face filament */
+  if(cz){const R=S.regions,ar=R.map(()=>0);for(const pi of active){if(!/head/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0&&!hid[o+t])ar[l]+=S.area[o+t];}}
+    let b=-1;R.forEach((r,i)=>{if(!r.rgb||ar[i]<4)return;const l=C.lab(...r.rgb),c=Math.hypot(l[1],l[2]);if(l[0]>=45&&l[1]>0&&l[2]>0&&c>=8&&c<=50&&(b<0||ar[i]>ar[b]))b=i;});if(b>=0){S.skinReg=b;R[b].skin=true;}}
   const _tr=(tag)=>{const ti=active.find(pi=>/torso/i.test(S.parts[pi].name));if(ti==null)return;const o=S.offs[ti],n=S.parts[ti].m.f.length/3,c=new Map();for(let t=0;t<n;t++)c.set(S.label[o+t],(c.get(S.label[o+t])||0)+1);(window._spcTrace=window._spcTrace||[]).push(tag+":"+JSON.stringify([...c]));};
   await stepT('_tr pre if window _spcNoShine shineToBla');
   _tr('pre');if(!window._spcNoShine)shineToBlack(active);
@@ -624,9 +650,9 @@ async function run(){S.patterned=false;
   await stepT('if window _spcNoPiping try limbPiping ac');
   if(!S.patterned)if(!window._spcNoPiping)try{limbPiping(active,regM,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
   await stepT('if window _spcNoCuff try cuffLine active');
-  if(!S.patterned)if(!window._spcNoCuff)try{cuffLine(active,regM,hid);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
+  if(!S.patterned)if(!window._spcNoCuff&&!cz)try{cuffLine(active,regM,hid);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
   await stepT('if window _spcNoEdgeSnap try logS Settin');
-  if(!window._spcNoEdgeSnap)try{logS("Setting color edges onto the sculpt…");edgeSnap(active,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
+  if(!window._spcNoEdgeSnap&&!cz)try{logS("Setting color edges onto the sculpt…");edgeSnap(active,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}
   await stepT('_tr edge');
   _tr('edge');
   await stepT('if window _spcNoBridge try bridgeStripes');
@@ -771,12 +797,92 @@ async function run(){S.patterned=false;
     /* and below the glove or boot rim it is all glove or boot (a hole of suit paint there is a blemish) */
     if(S.below)for(const pi in S.below){const bl=S.below[pi],bp=S.belowP&&S.belowP[pi],o=S.offs[pi];if(!bl||bp==null)continue;for(let t=0;t<bl.length;t++)if(bl[t]&&S.label[o+t]>=0&&S.label[o+t]!==bp&&!(S.keepHard&&S.keepHard[o+t])){S.label[o+t]=bp;nr++;}}
     (window._spcDbg=window._spcDbg||{}).lineFix=nr;}
-  if(window._spcSnap)window._spcSnap('lineFix',S.label,x=>S.regions[x].rgb,hid);
+  if(window._spcSnap)window._spcSnap('lineFix',S.label,x=>S.regions[x].rgb,hid);if(window._spcHook)window._spcHook('step:after lineFix',S);
   /* one color per sculpted part, from the evidence of the faces that were seen */
   const lkLine=(pi,t)=>{const F=S.lineF&&S.lineF[pi];return !!(F&&((F.ok&&F.ok[t])||(F.bl&&F.bl[t])));};
   if(!window._spcNoAreaVote&&!S.patterned){try{logS("Giving each sculpted part one color…");await tick();const r=areaVote(active,hid,lkLine);
       (window._spcDbg=window._spcDbg||{}).areaVote=r;log(`Sculpted parts: ${r.areas} decided by what was seen of them, ${r.moved} faces repainted to match.`);}catch(e){console.warn('areaVote',e);}}
-  if(window._spcSnap)window._spcSnap('areaVote',S.label,x=>S.regions[x].rgb,hid);
+  /* (hand-held photos) inside a sculpted area that is plainly one paint, a patch of another paint that is a small part of the area
+     is the neighbouring piece showing through where the photo and the figure were posed a little differently (a band of thigh
+     across a hanging panel): when its paint is the main paint of another piece lying right there, it takes the area's paint.
+     A trim that is the area's own (a band round a sleeve) is nobody's main paint, and stays. Not on the head */
+  if(cz)try{let mv=0;
+    /* every piece's main paint, and where every piece's surface is */
+    const dom=new Map(),P=[],own=[];for(const pi of active){const o=S.offs[pi],g=pieceGeo(pi,null),n=g.n,ar=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0&&!hid[o+t])ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
+      let b=-1,ba=0;for(const [l,x] of ar)if(x>ba){ba=x;b=l;}dom.set(pi,b);const st=Math.max(1,Math.floor(n/20000));for(let t=0;t<n;t+=st){P.push(g.c[t*3],g.c[t*3+1],g.c[t*3+2]);own.push(pi);}}
+    const GA=C.grid(Float32Array.from(P),1.5);
+    for(const pi of active){const p=S.parts[pi];if(/head/i.test(p.name))continue;const o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi],g=pieceGeo(pi,null);
+      if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi];
+      /* the area's paint is judged on the faces a photo saw; what no photo saw (the back of a hanging panel) has no say */
+      const sawF=t=>!hid[o+t]&&(!S.seen||S.seen[o+t]);
+      const by=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||!sawF(t))continue;let q=by.get(ar[t]);if(!q){q=new Map();by.set(ar[t],q);}q.set(l,(q.get(l)||0)+S.area[o+t]);}
+      const win=new Map(),size=new Map();for(const [a,q] of by){let tot=0,b=-1,ba=0;for(const [l,x] of q){tot+=x;if(x>ba){ba=x;b=l;}}size.set(a,tot);if(ba>=0.6*tot&&tot>=20)win.set(a,b);}
+      const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){const a=ar[s0],w=win.get(a),l0=S.label[o+s0];if(seen[s0]||w==null||l0<0||l0===w)continue;const c=[s0];seen[s0]=1;let sz=0;
+        for(let h=0;h<c.length;h++){const t=c[h];if(sawF(t))sz+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&ar[u]===a&&S.label[o+u]===l0){seen[u]=1;c.push(u);}}}
+        if(sz>=1)((window._spcDbg=window._spcDbg||{}).patchDbg=window._spcDbg.patchDbg||[]).push([p.name.slice(0,8),a,Math.round(sz),Math.round(size.get(a)),l0,w]);
+        if(sz>=0.35*size.get(a))continue;
+        /* a patch no photo saw any of (the back of a hanging panel) simply follows its area */
+        if(sz===0){for(const t of c)if(!hid[o+t]){S.label[o+t]=w;mv++;}continue;}
+        /* is this the main paint of another piece lying close by? */
+        let hit=0,tried=0;for(let k=0;k<c.length;k+=Math.max(1,Math.floor(c.length/40))){const t=c[k];tried++;let ok=false;
+          for(const [dx,dy,dz] of [[0,0,0],[2.5,0,0],[-2.5,0,0],[0,2.5,0],[0,-2.5,0],[0,0,2.5],[0,0,-2.5]]){const [j,d]=GA.near(g.c[t*3]+dx,g.c[t*3+1]+dy,g.c[t*3+2]+dz,3);if(j>=0&&own[j]!==pi&&dom.get(own[j])===l0){ok=true;break;}}if(ok)hit++;}
+        if(hit>=0.5*tried){for(const t of c)S.label[o+t]=w;mv+=c.length;}}}
+    (window._spcDbg=window._spcDbg||{}).areaPatch=mv;}catch(e){console.warn('areaPatch',e);}
+  /* (hand-held photos) a hand moves more between the photo and the plate's pose than anything else, so the sleeve's paint strays
+     onto it. A sculpted area at the end of an arm (the hand below its cuff) that shows skin on three tenths of it or more is a
+     bare hand: skin all over. A gloved hand shows none and is left alone */
+  if(cz&&S.skinReg>=0)try{let mv=0;const sk=S.skinReg;for(const pi of active){const p=S.parts[pi];if(!/\barm/i.test(p.name))continue;const o=S.offs[pi],n=p.m.f.length/3,g=pieceGeo(pi,null);
+      if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi];
+      let z0=Infinity,z1=-Infinity;for(let t=0;t<n;t++){const z=g.c[t*3+2];if(z<z0)z0=z;if(z>z1)z1=z;}const zc=z0+0.24*(z1-z0);
+      const st=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;let q=st.get(ar[t]);if(!q){q=[0,0,0];st.set(ar[t],q);}const a=S.area[o+t];q[0]+=a;if(g.c[t*3+2]<zc)q[1]+=a;if(S.label[o+t]===sk)q[2]+=a;}
+      for(let t=0;t<n;t++){const q=st.get(ar[t]);if(!q||q[0]<6||q[1]<0.7*q[0]||q[2]<0.3*q[0])continue;if(S.label[o+t]!==sk&&S.label[o+t]>=0){S.label[o+t]=sk;mv++;}}}
+    (window._spcDbg=window._spcDbg||{}).bareHands=mv;}catch(e){console.warn('bareHands',e);}
+  /* (hand-held photos) a head is the same on its left and its right. Where the two sides disagree, each spot takes what most of
+     the spot and its mirror image, with their near surroundings, say; evenly split, the costume's paint wins over skin (a mask
+     photographed from above loses the eye on the far side) */
+  if(cz)try{let mv=0;const skin=S.skinReg;for(const pi of active){if(!/head/i.test(S.parts[pi].name))continue;const g=pieceGeo(pi,null),o=S.offs[pi],n=g.n;let xs=0,k=0;for(let t=0;t<n;t+=7){xs+=g.c[t*3];k++;}const x0=xs/k;
+      const G=C.grid(g.c,0.8),lab0=S.label.slice(o,o+n),nb=S.nb[pi];
+      const tallyF=(t0,m)=>{const q=[t0],sn=new Set([t0]);for(let h=0;h<q.length&&q.length<120;h++){const t=q[h],l=lab0[t];if(l>=0)m.set(l,(m.get(l)||0)+S.area[o+t]);for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||sn.has(u))continue;if(Math.hypot(g.c[u*3]-g.c[t0*3],g.c[u*3+1]-g.c[t0*3+1],g.c[u*3+2]-g.c[t0*3+2])>1.2)continue;sn.add(u);q.push(u);}}};
+      for(let t=0;t<n;t++){const l=lab0[t];if(l<0||hid[o+t])continue;const x=g.c[t*3],y=g.c[t*3+1],z=g.c[t*3+2],[u,d]=G.near(2*x0-x,y,z,0.8);if(u<0||d>0.8)continue;const lm=lab0[u];if(lm<0||lm===l)continue;
+        if(-g.fn[t*3]*g.fn[u*3]+g.fn[t*3+1]*g.fn[u*3+1]+g.fn[t*3+2]*g.fn[u*3+2]<0.7)continue; /* the mirror spot faces the mirrored way: the same place on the other side */
+        const m=new Map();tallyF(t,m);tallyF(u,m);const a=m.get(l)||0,b=m.get(lm)||0;let w=l;if(b>a*1.15)w=lm;else if(a>b*1.15)w=l;else w=(l===skin)?lm:(lm===skin?l:(a>=b?l:lm));
+        if(w!==l){S.label[o+t]=w;mv++;}}}
+    (window._spcDbg=window._spcDbg||{}).headSym=mv;}catch(e){console.warn('headSym',e);}
+  /* a very dark tinted paint beside black (an indigo costume, black hair) can only be told apart area by area: face by face a
+     shadow on the costume reads black and a glint on the hair reads tinted. So within one sculpted area, of those two paints the
+     one holding less than two fifths of their share is shadow or glint, and joins the other. On the head as well */
+  if(cz||window._spcDarkPair)try{const R=S.regions,dark=[];R.forEach((r,i)=>{if(!r.rgb)return;const l=C.lab(...r.rgb);if(l[0]<22)dark.push(i);});
+    if(dark.length>=2){const isD=new Uint8Array(R.length);dark.forEach(i=>isD[i]=1);let mv=0;
+      for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3;if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}
+        const ar=S.areaC[pi],by=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||!isD[l]||hid[o+t])continue;let q=by.get(ar[t]);if(!q){q=new Map();by.set(ar[t],q);}q.set(l,(q.get(l)||0)+S.area[o+t]);}
+        const win=new Map();for(const [a,q] of by){let tot=0,b=-1,ba=0;for(const [l,x] of q){tot+=x;if(x>ba){ba=x;b=l;}}if(q.size>1&&ba>=0.6*tot)win.set(a,b);}
+        for(let t=0;t<n;t++){const l=S.label[o+t],w=win.get(ar[t]);if(w!=null&&l>=0&&isD[l]&&l!==w){S.label[o+t]=w;mv++;}}}
+      /* and a small island of one of the two set in the other (a black patch on the cowl over one eye, with no twin over the other):
+         under a twelfth of that paint on the piece, and more of its rim on the other dark paint than on anything else */
+      let isl=0;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi],tot=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0&&isD[l])tot.set(l,(tot.get(l)||0)+S.area[o+t]);}
+        const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){const l0=S.label[o+s0];if(seen[s0]||l0<0||!isD[l0])continue;const c=[s0];seen[s0]=1;let ar=0;const rim=new Map();
+          for(let h=0;h<c.length;h++){const t=c[h];ar+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const lu=S.label[o+u];if(lu===l0){if(!seen[u]){seen[u]=1;c.push(u);}}else if(lu>=0)rim.set(lu,(rim.get(lu)||0)+1);}}
+          if(ar>=tot.get(l0)/12||ar>60)continue;let b=-1,bn=0,all=0;for(const [l,k] of rim){all+=k;if(isD[l]&&k>bn){bn=k;b=l;}}if(b>=0&&bn>=0.5*all){for(const t of c)S.label[o+t]=b;isl+=c.length;}}}
+      (window._spcDbg=window._spcDbg||{}).darkPair=mv+'+'+isl;}}catch(e){console.warn('darkPair',e);}
+  /* one mesh used twice (both thighs are the same piece, one mirrored on the plate) can only carry one paint job in the file. So
+     its copies decide together: each sculpted area takes the paint that most of what both copies saw of it calls for */
+  if(cz||window._spcTwinMesh)try{const groups=new Map();for(const pi of active){const p=S.parts[pi],k=p.src?p.src.path+':'+p.src.id:null;if(!k)continue;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(pi);}
+    const R=S.regions,rl=R.map(r=>r.rgb?C.lab(...r.rgb):[0,0,0]),live=[];{const tot=new Float64Array(R.length);for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l>=0)tot[l]+=S.area[i];}for(let k=0;k<R.length;k++)if(tot[k]>0)live.push(k);}
+    let mv=0;for(const g of groups.values()){if(g.length<2)continue;const n=S.parts[g[0]].m.f.length/3;if(!g.every(pi=>S.parts[pi].m.f.length/3===n))continue;
+      const p0=S.parts[g[0]];if(!S.areaC[g[0]]){const fn=C.faceNormals(p0.m,p0.M),v=C.xf(p0.M,p0.m.v);S.areaC[g[0]]=sculptAreas(g[0],surfaceShape(p0,S.nb[g[0]],fn,v));}const ar=S.areaC[g[0]];
+      const votes=new Map(),cur=new Map();
+      for(const pi of g){const o=S.offs[pi];for(let t=0;t<n;t++){const i=o+t,l=S.label[i];if(l<0)continue;let q=cur.get(ar[t]);if(!q){q=new Map();cur.set(ar[t],q);}q.set(l,(q.get(l)||0)+S.area[i]);
+          if(hid[i]||(S.seen&&!S.seen[i]))continue;const c=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);let b=-1,bd=Infinity;for(const k of live){const m=rl[k],d=(c[0]-m[0])**2+(c[1]-m[1])**2+(c[2]-m[2])**2;if(d<bd){bd=d;b=k;}}
+          let v=votes.get(ar[t]);if(!v){v=new Map();votes.set(ar[t],v);}v.set(b,(v.get(b)||0)+S.area[i]*(S.photoWt?S.photoWt[i]:1));}}
+      for(const [a,v] of votes){let tot=0,w=-1,wa=0;for(const [l,x] of v){tot+=x;if(x>wa){wa=x;w=l;}}if(w<0||wa<0.5*tot)continue;
+        /* the paints the copies each gave this area as a whole: where they differ from the joint choice, they take it. A detail inside the area (a smaller share) stays */
+        for(const pi of g){const o=S.offs[pi],own=new Map();for(let t=0;t<n;t++)if(ar[t]===a){const l=S.label[o+t];if(l>=0)own.set(l,(own.get(l)||0)+S.area[o+t]);}let m=-1,ma=0;for(const [l,x] of own)if(x>ma){ma=x;m=l;}
+          if(m>=0&&m!==w)for(let t=0;t<n;t++)if(ar[t]===a&&S.label[o+t]===m){S.label[o+t]=w;mv++;}}}
+      /* and then the copies are made the same face for face: the better-seen copy's paint, since the file holds one */
+      let best=g[0],bs=-1;for(const pi of g){const o=S.offs[pi];let sc=0;for(let t=0;t<n;t++)if(!hid[o+t]&&(!S.seen||S.seen[o+t]))sc+=S.area[o+t];if(sc>bs){bs=sc;best=pi;}}
+      for(const pi of g){if(pi===best)continue;const o=S.offs[pi],ob=S.offs[best];for(let t=0;t<n;t++)if(S.label[o+t]!==S.label[ob+t]){S.label[o+t]=S.label[ob+t];mv++;}}}
+    (window._spcDbg=window._spcDbg||{}).twinMesh=mv;}catch(e){console.warn('twinMesh',e);}
+  if(window._spcSnap)window._spcSnap('areaVote',S.label,x=>S.regions[x].rgb,hid);if(window._spcHook)window._spcHook('step:after areaVote',S);
   /* last placement step: every line that has a crease in reach sits in it, groove before ridge */
   if(!window._spcNoSeat){try{logS("Seating the color lines in the sculpt's creases…");await tick();
       const lk=(pi,t)=>{const F=S.lineF&&S.lineF[pi];return !!(F&&F.ok&&F.ok[t]);};
@@ -784,12 +890,24 @@ async function run(){S.patterned=false;
       (window._spcDbg=window._spcDbg||{}).seat={before:s0,after:s1,moved:r.moved,pairs:r.pairs};
       log(`Color lines: ${Math.round(100*s1.onCrease)}% run in a sculpted crease (was ${Math.round(100*s0.onCrease)}%), ${Math.round(100*s1.groove)}% of those in the groove (was ${Math.round(100*s0.groove)}%).`);
     }catch(e){console.warn('seatLines',e);}}
-  if(window._spcSnap)window._spcSnap('seat',S.label,x=>S.regions[x].rgb,hid);
+  if(window._spcSnap)window._spcSnap('seat',S.label,x=>S.regions[x].rgb,hid);if(window._spcHook)window._spcHook('step:after seat',S);
   /* two paints on one piece that are nearly the same color: say so, the owner decides whether they are one */
   try{const seenP=new Set();for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,ar=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;const l=S.label[o+t];if(l>=0)ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
       const ks=[...ar].filter(([l,a])=>a>=2).map(([l])=>l);for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){const a=S.regions[ks[i]],b=S.regions[ks[j]];if(!a||!b)continue;const d=C.dE(C.lab(...a.rgb),C.lab(...b.rgb));
         if(d<12){const k=Math.min(ks[i],ks[j])+"|"+Math.max(ks[i],ks[j]);if(!seenP.has(k)){seenP.add(k);log(`Two paints are nearly the same color (${C.rgb2hex(a.rgb)} and ${C.rgb2hex(b.rgb)}, on ${S.parts[pi].name.replace(/^.*?_\d+_/,"")}). If they are meant to be one, give them the same filament.`);}}}}}catch(e){console.warn('dupes',e);}
-  if(!window._spcNoTwinPaint)twinPaints(true);
+  if(!window._spcNoTwinPaint)twinPaints(true);if(window._spcHook)window._spcHook('step:after twinPaints',S);
+  /* (hand-held photos) the photos have the last word. A patch that the clean-up steps turned to a paint the photo plainly does
+     not show there, when the paint it had straight off the photos is the one the photo does show, goes back: a whole patch at a
+     time, judged on the faces a photo saw, and only when seven tenths of them say so */
+  if(cz&&labA&&S.photoTrue)try{let mv=0;const R=S.regions,rl=R.map(r=>r.rgb?C.lab(...r.rgb):null),la=rgbA.map(c=>c?C.lab(...c):null);
+    /* the paint of today nearest an earlier paint's color (paints may have merged since) */
+    const now=rgbA.map((c,i)=>{if(!c)return -1;let b=-1,bd=Infinity;R.forEach((r,k)=>{if(!rl[k])return;const d=C.dE(la[i],rl[k]);if(d<bd){bd=d;b=k;}});return bd<8?b:-1;});
+    for(const pi of active){if(/head/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi],seen=new Uint8Array(n);
+      for(let s0=0;s0<n;s0++){const l0=S.label[o+s0];if(seen[s0]||l0<0)continue;const c=[s0];seen[s0]=1;for(let h=0;h<c.length;h++){const t=c[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&S.label[o+u]===l0){seen[u]=1;c.push(u);}}}
+        let saw=0;const back=new Map();for(const t of c){const i=o+t;if(hid[i]||(S.seen&&!S.seen[i])||S.photoTrue[i*3]<0)continue;saw+=S.area[i];const y=labA[i]>=0?now[labA[i]]:-1;if(y<0||y===l0)continue;
+          const ph=C.lab(S.photoTrue[i*3],S.photoTrue[i*3+1],S.photoTrue[i*3+2]);if(C.dE(ph,rl[l0])>C.dE(ph,rl[y])+25)back.set(y,(back.get(y)||0)+S.area[i]);}
+        if(saw<1.5)continue;let b=-1,ba=0;for(const [y,x] of back)if(x>ba){ba=x;b=y;}if(b>=0&&ba>=0.7*saw){for(const t of c)S.label[o+t]=b;mv+=c.length;}}}
+    (window._spcDbg=window._spcDbg||{}).photoBack=mv;}catch(e){console.warn('photoBack',e);}
   if(!S.patterned&&!window._spcNoThighRigid)try{thighFromRigid(active,regM,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).thighRigidErr=String(e&&e.stack||e);}
   await stepT('if window _spcSnap window _spcSnap final');
   if(window._spcSnap)window._spcSnap('final',S.label,x=>S.regions[x].rgb,hid);
@@ -857,8 +975,10 @@ async function run(){S.patterned=false;
   /* checkpoint B: everything up to the sculpt rules */
   if(_res==='B'){const r=await ckLoad('B');({hid,active,regM,photo,lab,k,slots,flags}=r.locals);}
   else if(window._spcCkptSave)await ckSave('B',{hid,active,regM,photo,lab,k,slots,flags});
+  window._spcHid=hid;globalThis._spcHidOf=p=>{const pi=S.parts.indexOf(p),h=window._spcHid;if(pi<0||!h||!S.offs||window._spcNoHidCoarse)return null;const o=S.offs[pi];return h.subarray(o,o+p.m.f.length/3);};
   if(!window._spcNoPrintMarks)try{restorePrintMarks(hid);}catch(e){console.warn(e);}
-  if(!window._spcNoRules){try{S.roles=null;const rr=await sculptRules(active,regM,hid,photo);for(const r of rr)log('  '+r);}catch(e){console.warn(e);log('Sculpt rules failed: '+String(e&&e.message||e));}}
+  /* (the costume rules — belt, trunks, caps, emblem — are for costumes built that way; photos taken by hand of any figure are left as the photos and the sculpt decided) */
+  if(!window._spcNoRules&&!(S.photoOnlyRun&&S.photoCasual&&!window._spcNoCasual)){try{S.roles=null;const rr=await sculptRules(active,regM,hid,photo);for(const r of rr)log('  '+r);}catch(e){console.warn(e);log('Sculpt rules failed: '+String(e&&e.message||e));}}
   if(!window._spcNoTwinLegs&&!S.patterned){try{twinLegs(active,hid);if(window._spcSnap)window._spcSnap('twinLegs',S.label,x=>S.regions[x].rgb,hid);}catch(e){console.warn(e);(window._spcDbg=window._spcDbg||{}).twinLegsErr=String(e&&e.stack||e);}}
   for(const pi of active){log(`Finding the sculpted areas on ${S.parts[pi].name}…`);await tick();try{sculptAreaAt(S.offs[pi]);}catch(e){console.warn(e);}}
   /* an inserted or covered face (peg, socket, cut face) is printed in the color beside it on its own piece: one paint per
@@ -872,6 +992,137 @@ async function run(){S.patterned=false;
    (window._spcDbg=window._spcDbg||{}).hiddenOne=nh;}
   /* a pin or peg is one paint: its majority */
   for(const pi of active){if(!/(pin|peg)/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3,m=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0)m.set(l,(m.get(l)||0)+S.area[o+t]);}let b=-1,bv=0;for(const [k,v] of m)if(v>bv){bv=v;b=k;}if(b>=0)for(let t=0;t<n;t++)S.label[o+t]=b;}
+  /* (photos only) what no photo saw, though it is in plain view (the inside of a skirt, the top of a head): each such patch takes
+     the paint that holds three fifths of its rim among what was seen, or the piece's main paint when its rim is shared out */
+  if(S.photoOnlyRun&&S.seen&&!window._spcNoUnseenJoin)try{let mv=0;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi],ar=new Map(),gq=pieceGeo(pi,null),v=gq.v,f=gq.f;
+      const un=t=>!hid[o+t]&&!S.seen[o+t];for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0&&!hid[o+t]&&S.seen[o+t])ar.set(l,(ar.get(l)||0)+S.area[o+t]);}let main=-1,ma=0;for(const [l,x] of ar)if(x>ma){ma=x;main=l;}if(main<0)continue;
+      const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!un(s0))continue;const c=[s0];seen[s0]=1;const rim=new Map();let tot=0;
+        for(let h=0;h<c.length;h++){const t=c[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u])continue;if(!S.seen[o+u]){if(!seen[u]){seen[u]=1;c.push(u);}}else{const l=S.label[o+u];if(l>=0){const a=f[t*3+e]*3,b2=f[t*3+(e+1)%3]*3,len=Math.hypot(v[a]-v[b2],v[a+1]-v[b2+1],v[a+2]-v[b2+2]);rim.set(l,(rim.get(l)||0)+len);tot+=len;}}}}
+        let b=-1,bn=0;for(const [l,k] of rim)if(k>bn){bn=k;b=l;}const w=(b>=0&&bn>=0.6*tot)?b:main;for(const t of c)if(S.label[o+t]!==w){S.label[o+t]=w;mv++;}}
+      /* and where the sculpt is broken into many small areas (a hand: fingers, knuckles, palm), a small area no photo saw takes the
+         paint of the areas round it, by the border it shares with each, working outward from the areas the photos saw well: the
+         unseen palm lies among the seen fingers, not on the sleeve */
+      const p=S.parts[pi];if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),w=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,w));}const aid=S.areaC[pi];
+      const st=new Map();for(let t=0;t<n;t++){if(hid[o+t])continue;let q=st.get(aid[t]);if(!q){q={a:0,s:0,m:new Map()};st.set(aid[t],q);}const A=S.area[o+t];q.a+=A;if(S.seen[o+t]){q.s+=A;const l=S.label[o+t];if(l>=0)q.m.set(l,(q.m.get(l)||0)+A);}}
+      const dec=new Map(),open=new Set();for(const [a,q] of st){let b=-1,ba=0;for(const [l,x] of q.m)if(x>ba){ba=x;b=l;}if(q.s>=0.4*q.a&&b>=0&&ba>=0.7*q.s)dec.set(a,b);else if(q.a<8&&q.s<0.15*q.a)open.add(a);}
+      if(open.size){const bord=new Map();for(let t=0;t<n;t++){if(hid[o+t]||!open.has(aid[t]))continue;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||hid[o+u]||aid[u]===aid[t])continue;const a=f[t*3+e]*3,b2=f[t*3+(e+1)%3]*3,len=Math.hypot(v[a]-v[b2],v[a+1]-v[b2+1],v[a+2]-v[b2+2]);
+            let m=bord.get(aid[t]);if(!m){m=new Map();bord.set(aid[t],m);}m.set(aid[u],(m.get(aid[u])||0)+len);}}
+        const got=new Map();for(let pass=0;pass<12;pass++){const add=[];for(const a of open){if(got.has(a))continue;const m=bord.get(a);if(!m)continue;const tally=new Map();let tot=0;for(const [b2,len] of m){tot+=len;const l=dec.has(b2)?dec.get(b2):got.get(b2);if(l!=null)tally.set(l,(tally.get(l)||0)+len);}
+            let b=-1,bn=0;for(const [l,x] of tally)if(x>bn){bn=x;b=l;}if(b>=0&&bn>=0.34*tot)add.push([a,b]);}if(!add.length)break;for(const [a,b] of add)got.set(a,b);}
+        for(let t=0;t<n;t++){if(hid[o+t])continue;const w=got.get(aid[t]);if(w!=null&&S.label[o+t]!==w){S.label[o+t]=w;mv++;}}}}
+    (window._spcDbg=window._spcDbg||{}).unseenJoin=mv;}catch(e){console.warn('unseenJoin',e);}
+  /* Color lines sit on sculpted edges. The owner's own paint is one paint per sculpted area almost without exception (99 parts in
+     100, measured on a figure he painted by hand): a sleeve ends at its cuff, a boot at its rim, a trim is the whole raised band.
+     So, at the end:
+     - hand-held photos: an area takes the paint that holds three fifths of it or more. Face by face the photos are a millimetre or
+       two out; area by area they are right;
+     - any run: where one paint holds 85% of an area and the rest is a sliver along the area's own border — the neighbour's paint
+       spilt over the crease — the sliver joins the area. A patch inside the area, away from its border, is a detail and stays */
+  if(!window._spcNoAreaSnap)try{let mv=0;const strong=!!(S.photoOnlyRun&&S.photoCasual&&!window._spcNoCasual);const prot=new Set();S.regions.forEach((r,i)=>{if(r.piping||r.manual||r.plate)prot.add(i);});
+    const trimP=new Set();let tw=0;if(strong){const sh=new Map();let all=0;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||hid[o+t])continue;sh.set(l,(sh.get(l)||0)+S.area[o+t]);all+=S.area[o+t];}}for(const [l,x] of sh)if(x<0.06*all&&x>=0.003*all&&l!==S.skinReg)trimP.add(l);(window._spcDbg=window._spcDbg||{}).trimPaints=[...trimP].join(',');}
+    for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];
+      if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi];
+      const by=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||hid[o+t])continue;let q=by.get(ar[t]);if(!q){q=new Map();by.set(ar[t],q);}q.set(l,(q.get(l)||0)+S.area[o+t]*(strong&&S.seen&&!S.seen[o+t]?0.3:1));}
+      const win=new Map();for(const [a,q] of by){let tot=0,b=-1,ba=0;for(const [l,x] of q){tot+=x;if(x>ba){ba=x;b=l;}}if(tot>=1.5&&ba>=(strong?0.6:0.85)*tot)win.set(a,b);
+        /* a sculpted trim is painted whole: a paint that is only ever trim (a few percent of the figure) and holds a good third of a
+           small raised area owns that area. The photo lost the rest of it to the broad paint on either side */
+        else if(strong&&trimP.size&&tot>=1.5&&tot<40&&!window._spcNoTrimWhole){let tb=-1,ta=0;for(const [l,x] of q)if(trimP.has(l)&&x>ta){ta=x;tb=l;}if(tb>=0&&ta>=0.35*tot){win.set(a,tb);tw++;}}}
+      if(strong){for(let t=0;t<n;t++){const w=win.get(ar[t]),l=S.label[o+t];if(w!=null&&l>=0&&l!==w&&!hid[o+t]&&!prot.has(l)&&!(S.printZone&&S.printZone[o+t])){S.label[o+t]=w;mv++;}}continue;}
+      if(/head/i.test(p.name))continue; /* on a head a sliver along a crease is a hairline, a mask's edge, a brow: checked against a head painted by hand, joining them lost more than it gained */
+      /* slivers on the border: patches of another paint in a decided area, every face of which is within a few faces of the area's edge */
+      const edge=new Uint8Array(n);for(let t=0;t<n;t++)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&ar[u]!==ar[t]){edge[t]=1;break;}}
+      const g=pieceGeo(pi,typeof regM!=='undefined'?regM:null),seen=new Uint8Array(n);
+      for(let s0=0;s0<n;s0++){const a=ar[s0],w=win.get(a),l0=S.label[o+s0];if(seen[s0]||w==null||l0<0||l0===w||hid[o+s0]||prot.has(l0))continue;const c=[s0];seen[s0]=1;let sz=0,touch=false;const bd=[];
+        for(let h=0;h<c.length;h++){const t=c[h];sz+=S.area[o+t];if(edge[t]){touch=true;bd.push(t);}for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&ar[u]===a&&S.label[o+u]===l0&&!hid[o+u]){seen[u]=1;c.push(u);}}}
+        if(!touch||(S.printZone&&c.some(t=>S.printZone[o+t])))continue;
+        /* how far the patch reaches in from the border: a sliver stays within 0.8 mm of it */
+        let far=0;const st=Math.max(1,Math.floor(bd.length/60));for(let k=0;k<c.length&&far<=0.8;k+=Math.max(1,Math.floor(c.length/80))){const t=c[k];let d=Infinity;for(let j=0;j<bd.length;j+=st){const u=bd[j],x=Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(x<d)d=x;}if(d>far)far=d;}
+        if(far<=0.8){for(const t of c)S.label[o+t]=w;mv+=c.length;}}}
+    (window._spcDbg=window._spcDbg||{}).areaSnap=mv;window._spcDbg.trimWhole=tw;}catch(e){console.warn('areaSnap',e);}
+  /* A piece that is all but one color is one color: a paint that holds under a fiftieth of what shows of a piece, and only as
+     specks (each under a square millimetre), is not a detail anyone painted, and every speck costs a filament change. Each joins
+     the paint round it. Not on a head (an eye is a speck that matters), and never trim, hand-set paint or a print's marks */
+  if(!window._spcNoFlecks)try{let mv=0;const prot=new Set();S.regions.forEach((r,i)=>{if(r.piping||r.manual||r.plate)prot.add(i);});
+    for(const pi of active){const p=S.parts[pi];if(/head/i.test(p.name))continue;const o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi],tot=new Map();let all=0;
+      for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||hid[o+t])continue;tot.set(l,(tot.get(l)||0)+S.area[o+t]);all+=S.area[o+t];}
+      const minor=new Set();for(const [l,x] of tot)if(x<0.02*all&&!prot.has(l))minor.add(l);if(!minor.size)continue;
+      const seen=new Uint8Array(n),patches=new Map();for(let s0=0;s0<n;s0++){const l0=S.label[o+s0];if(seen[s0]||!minor.has(l0)||hid[o+s0])continue;const c=[s0];seen[s0]=1;let sz=0;const rim=new Map();
+        for(let h=0;h<c.length;h++){const t=c[h];sz+=S.area[o+t];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const lu=S.label[o+u];if(lu===l0&&!hid[o+u]){if(!seen[u]){seen[u]=1;c.push(u);}}else if(lu>=0&&lu!==l0)rim.set(lu,(rim.get(lu)||0)+1);}}
+        let q=patches.get(l0);if(!q){q=[];patches.set(l0,q);}q.push({c,sz,rim});}
+      for(const [l0,list] of patches){if(list.some(q=>q.sz>=1)||list.some(q=>S.printZone&&q.c.some(t=>S.printZone[o+t])))continue; /* one real patch of it and the paint is a detail: all of it stays */
+        for(const q of list){let b=-1,bn=0;for(const [l,k] of q.rim)if(k>bn){bn=k;b=l;}if(b>=0){for(const t of q.c)S.label[o+t]=b;mv+=q.c.length;}}}}
+    (window._spcDbg=window._spcDbg||{}).flecks=mv;}catch(e){console.warn('flecks',e);}
+  /* What is never seen once the figure is together (a peg, a socket, the face a limb is cut on) is painted as one with the
+     surface it grows out of: the paint that holds most of its rim (the neck's skin for the neck post, the boot top's black for the
+     knee fork), or the piece's main paint when its rim is shared out (a sleeve's own color for the arm's peg). A piece's hidden
+     surface is taken joint by joint — what lies against the head apart from what lies against a leg — so each has its own rim.
+     A peg in three colors prints no better than a peg in one, and costs a filament change on every layer it runs through */
+  if(!window._spcNoHidJoin)try{let mv=0;const rg=typeof regM!=='undefined'?regM:null,geo=new Map(),P=[],own=[];
+    for(const pi of active){const g=pieceGeo(pi,rg);geo.set(pi,g);const st=Math.max(1,Math.floor(g.n/30000));for(let t=0;t<g.n;t+=st){P.push(g.c[t*3],g.c[t*3+1],g.c[t*3+2]);own.push(pi);}}
+    const PA=Float32Array.from(P),G=C.grid(PA,1.5),dbgJ=[];
+    for(const pi of active){const o=S.offs[pi],g=geo.get(pi),n=g.n,nb=S.nb[pi],ar=new Map(),v=g.v,f=S.parts[pi].m.f;
+      for(let t=0;t<n;t++){const l=S.label[o+t];if(l>=0&&!hid[o+t])ar.set(l,(ar.get(l)||0)+S.area[o+t]);}let main=-1,ma=0;for(const [l,x] of ar)if(x>ma){ma=x;main=l;}if(main<0)continue;
+      /* which other piece each hidden face lies against (none: -1) */
+      const mate=new Int32Array(n).fill(-2);const mateOf=t=>{if(mate[t]!==-2)return mate[t];let m=-1;for(const [dx,dy,dz] of [[0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){const [j,d]=G.near(g.c[t*3]+dx,g.c[t*3+1]+dy,g.c[t*3+2]+dz,1.5);if(j>=0&&own[j]!==pi){m=own[j];break;}}return mate[t]=m;};
+      const seen=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(seen[s0]||!hid[o+s0])continue;const m0=mateOf(s0),c=[s0];seen[s0]=1;const rim=new Map();let tot=0;
+        for(let h=0;h<c.length;h++){const t=c[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;if(hid[o+u]){if(!seen[u]&&mateOf(u)===m0){seen[u]=1;c.push(u);}}else{const l=S.label[o+u];if(l<0)continue;
+              const a=f[t*3+e]*3,b2=f[t*3+(e+1)%3]*3,len=Math.hypot(v[a]-v[b2],v[a+1]-v[b2+1],v[a+2]-v[b2+2]);rim.set(l,(rim.get(l)||0)+len);tot+=len;}}}
+        let b=-1,bn=0;for(const [l,x] of rim)if(x>bn){bn=x;b=l;}const w=(b>=0&&(tot<3||bn>=0.6*tot))?b:main; /* a small patch (a fist's knuckle against the hip) takes what rings it, never the piece's main paint from elsewhere */if(c.length>200)dbgJ.push([S.parts[pi].name.slice(0,10),m0>=0?S.parts[m0].name.slice(0,10):'-',c.length,[...rim].map(([l,x])=>l+':'+Math.round(x)).join(','),'->'+w]);
+        for(const t of c)if(S.label[o+t]!==w){S.label[o+t]=w;mv++;}}}
+    (window._spcDbg=window._spcDbg||{}).hidJoin=mv;window._spcDbg.hidGroups=dbgJ;}catch(e){console.warn('hidJoin',e);}
+  /* dust: a patch under a seventh of a square millimetre, ringed by one other paint, is no detail at this scale (a 0.4 mm nozzle
+     cannot print it) and costs a filament change on every layer it crosses. It joins the paint round it. Never on a head, never
+     trim, hand-set paint or a print's marks */
+  if(window._spcDust)try{let mv=0;const prot=new Set();S.regions.forEach((r,i)=>{if(r.piping||r.manual||r.plate)prot.add(i);});
+    for(const pi of active){const p=S.parts[pi];if(/head/i.test(p.name))continue;const o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi],seen=new Uint8Array(n);
+      for(let s0=0;s0<n;s0++){const l0=S.label[o+s0];if(seen[s0]||l0<0||prot.has(l0))continue;const c=[s0];seen[s0]=1;let sz=0,big=false,pz=false;const rim=new Map();let rt=0;
+        for(let h=0;h<c.length;h++){const t=c[h];sz+=S.area[o+t];if(sz>=0.15){big=true;}if(S.printZone&&S.printZone[o+t])pz=true;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const lu=S.label[o+u];if(lu===l0){if(!seen[u]){seen[u]=1;if(!big)c.push(u);}}else if(lu>=0){rim.set(lu,(rim.get(lu)||0)+1);rt++;}}}
+        if(big){/* mark the rest of this patch seen so it is not walked again */const q=c.slice();for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&!seen[u]&&S.label[o+u]===l0){seen[u]=1;q.push(u);}}}continue;}
+        if(pz||!rt)continue;let b=-1,bn=0;for(const [l,k] of rim)if(k>bn){bn=k;b=l;}if(b>=0&&bn>=0.9*rt){for(const t of c)S.label[o+t]=b;mv+=c.length;}}}
+    (window._spcDbg=window._spcDbg||{}).dust=mv;}catch(e){console.warn('dust',e);}
+  /* (photos only) the small accents the photos showed (lips, a buckle) go on last, so no tidying pass before this takes them for
+     specks. Each is painted where the photo saw it; where that is most of a small sculpted area (the lips), the whole area */
+  if(S.photoOnlyRun&&S.accentFaces&&S.accentFaces.size&&!window._spcNoAccent)try{const by=new Map(),note=[];for(const [f,k] of S.accentFaces){if(hid[f])continue;let q=by.get(k);if(!q){q=[];by.set(k,q);}q.push(f);}
+    for(const [k,fs] of by){let a0=0;for(const f of fs)a0+=S.area[f];if(a0<0.15){note.push('too small '+a0.toFixed(2));continue;}
+      const ri=S.regions.length;S.regions.push({id:ri,rgb:S.accentRGB[k],fil:-1,area:0,dE:0,patch:true,accent:true});const set=new Set(fs),where=[];
+      /* an accent is a sculpted thing (lips are modelled as lips): the small sculpted areas it lands on are painted whole, and what
+         spills onto the broad surface round them is dropped. A head is the same left and right, so the mirror image counts too */
+      set.clear();for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,own=fs.filter(f=>f>=o&&f<o+n).map(f=>f-o);if(!own.length)continue;where.push(p.name+' '+own.length);
+        if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi],st=new Map(),cov=new Set(own);
+        let mir=null;if(/head/i.test(p.name)){const g=pieceGeo(pi,null);let xs=0,k=0;for(let t=0;t<n;t+=7){xs+=g.c[t*3];k++;}const x0=xs/k,G=C.grid(g.c,0.8);mir=t=>{const [u,d]=G.near(2*x0-g.c[t*3],g.c[t*3+1],g.c[t*3+2],0.8);return (u>=0&&d<=0.8&&!hid[o+u])?u:-1;};for(const t of own){const u=mir(t);if(u>=0)cov.add(u);}}
+        const ownS=new Set(own);let seenA=0;for(const t of own)seenA+=S.area[o+t];
+        for(let t=0;t<n;t++){if(hid[o+t])continue;let q=st.get(ar[t]);if(!q){q=[0,0];st.set(ar[t],q);}q[0]+=S.area[o+t];if(ownS.has(t))q[1]+=S.area[o+t];}
+        /* the areas it covers best, until they add up to about what the photo showed: no more paint than was seen */
+        const take=new Set();let got=0;for(const [a,q] of [...st].filter(([a,q])=>q[0]<4&&q[1]>=0.3*q[0]).sort((x,y)=>y[1][1]/y[1][0]-x[1][1]/x[1][0])){if(got+q[0]>1.3*seenA&&take.size)break;take.add(a);got+=q[0];}
+        if(mir&&take.size){const tw=new Map();for(let t=0;t<n;t++){if(hid[o+t]||!take.has(ar[t]))continue;const u=mir(t);if(u>=0&&!take.has(ar[u])){const k=ar[t]+'>'+ar[u];tw.set(k,(tw.get(k)||0)+S.area[o+t]);}}
+          for(const [k,x] of tw){const [a,b]=k.split('>').map(Number),qa=st.get(a),qb=st.get(b);if(qb&&qb[0]<4&&x>=0.5*qa[0]&&qb[0]<2*qa[0])take.add(b);}}
+        if(take.size){for(let t=0;t<n;t++)if(!hid[o+t]&&take.has(ar[t]))set.add(o+t);}else for(const t of own)set.add(o+t);}
+      let a1=0;for(const f of set){S.label[f]=ri;a1+=S.area[f];}note.push(S.accentRGB[k].map(v=>Math.round(v*255)).join(',')+' seen '+a0.toFixed(2)+' painted '+a1.toFixed(2)+' mm2 on '+where.join('; '));}
+    (window._spcDbg=window._spcDbg||{}).accentPaint=note.join(' | ');}catch(e){console.warn('accentPaint',e);}
+  /* one mesh used twice carries one paint job in the file: after the last steps its copies are made the same again, face for face, from the copy the photos saw more of */
+  try{const groups=new Map();for(const pi of active){const p=S.parts[pi],k=p.src?p.src.path+':'+p.src.id:null;if(!k)continue;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(pi);}
+    for(const g of groups.values()){if(g.length<2)continue;const n=S.parts[g[0]].m.f.length/3;if(!g.every(pi=>S.parts[pi].m.f.length/3===n))continue;
+      let best=g[0],bs=-1;for(const pi of g){const o=S.offs[pi];let sc=0;for(let t=0;t<n;t++)if(!hid[o+t]&&(!S.seen||S.seen[o+t]))sc+=S.area[o+t];if(sc>bs){bs=sc;best=pi;}}
+      for(const pi of g){if(pi===best)continue;const o=S.offs[pi],ob=S.offs[best];for(let t=0;t<n;t++)S.label[o+t]=S.label[ob+t];}}}catch(e){console.warn('meshSync',e);}
+  if(S.asm&&S.asm.variantOf.length)try{let nv=0;for(const [vi,pi] of S.asm.variantOf){if(!S.on.has(vi)||!active.includes(pi))continue;const gp=pieceGeo(pi,null),gv=pieceGeo(vi,null),G=C.grid(gp.c,1.0),op=S.offs[pi],ov=S.offs[vi];
+      /* where the two differ in shape (an open hand where the first has a fist), the second takes the paint that most of the first
+         one's differing part wears: skin for skin, not the sleeve that happens to lie nearest */
+      const Gv=C.grid(gv.c,1.0),far=new Map();let fa=0;{const stp=Math.max(1,Math.floor(gp.n/80000));for(let t=0;t<gp.n;t+=stp){if(hid[op+t])continue;const [j,d]=Gv.near(gp.c[t*3],gp.c[t*3+1],gp.c[t*3+2],1.2);if(j<0||d>1.2){const l=S.label[op+t];if(l>=0){far.set(l,(far.get(l)||0)+S.area[op+t]);fa+=S.area[op+t];}}}}
+      let fl=-1,fb=0;for(const [l,x] of far)if(x>fb){fb=x;fl=l;}const slabTop=[fl,Math.round(fa)];
+      for(let t=0;t<gv.n;t++){let [j,d]=G.near(gv.c[t*3],gv.c[t*3+1],gv.c[t*3+2],1.2);if(j>=0&&d<=1.2&&S.label[op+j]>=0){S.label[ov+t]=S.label[op+j];nv++;continue;}
+        if(fl>=0&&fa>=2){S.label[ov+t]=fl;nv++;continue;}[j,d]=G.near(gv.c[t*3],gv.c[t*3+1],gv.c[t*3+2],9);if(j>=0&&S.label[op+j]>=0){S.label[ov+t]=S.label[op+j];nv++;}}
+      if(window._spcVarDbg){let nn=0,ns=0;for(let t=0;t<gv.n;t++){const [j,d]=G.near(gv.c[t*3],gv.c[t*3+1],gv.c[t*3+2],1.2);if(j>=0&&d<=1.2)nn++;else ns++;}console.log('PS VAR '+S.parts[vi].name+' near '+nn+' far '+ns+' farPaint/area '+slabTop.join(',')+' skin '+S.skinReg);}
+      /* and its own sculpted areas each take the paint that holds most of them, as on the first */
+      {const pv=S.parts[vi];if(!S.areaC[vi]){const fn=C.faceNormals(pv.m,pv.M),w=C.xf(pv.M,pv.m.v);S.areaC[vi]=sculptAreas(vi,surfaceShape(pv,S.nb[vi],fn,w));}const ar=S.areaC[vi],by=new Map();
+        for(let t=0;t<gv.n;t++){const l=S.label[ov+t];if(l<0)continue;let q=by.get(ar[t]);if(!q){q=new Map();by.set(ar[t],q);}q.set(l,(q.get(l)||0)+S.area[ov+t]);}
+        const win=new Map();for(const [a,q] of by){let tot=0,b=-1,ba=0;for(const [l,x] of q){tot+=x;if(x>ba){ba=x;b=l;}}if(tot>=1.5&&ba>=0.6*tot)win.set(a,b);}
+        for(let t=0;t<gv.n;t++){const w=win.get(ar[t]);if(w!=null&&S.label[ov+t]>=0)S.label[ov+t]=w;}}
+      /* what is still bare takes its neighbours' paint */
+      const nb=S.nb[vi];let q=[];for(let t=0;t<gv.n;t++)if(S.label[ov+t]>=0)q.push(t);for(let h=0;h<q.length;h++){const t=q[h];for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&S.label[ov+u]<0){S.label[ov+u]=S.label[ov+t];q.push(u);}}}}
+    (window._spcDbg=window._spcDbg||{}).variantFaces=nv;}catch(e){console.warn('variants',e);}
+  /* pins the assembly set aside are never seen once the figure is together: they take the figure's main paint, so they need no filament of their own */
+  if(S.asm&&S.asm.out.length)try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];let b=-1;ar.forEach((x,i)=>{if(b<0||x>ar[b])b=i;});
+    if(b>=0)for(const pi of S.asm.out){if(!S.on.has(pi)||!/pin\b|\bpeg\b/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)S.label[o+t]=b;}}catch(e){console.warn('pins',e);}
   sumAreas();
   matchFilaments(slots);
   if(S.patterned)try{shadeTwins(active);}catch(e){console.warn(e);}
@@ -2726,7 +2977,7 @@ function hiddenToAreas(active,hid){let on=0,off=0;
    the leg, the top of a boot, a sleeve edge) is a ring of strongly bent faces; a minimum cut through a wide band
    around the current border, where cutting along bent faces is almost free and cutting smooth surface is dear,
    lands the border on that ring if there is one, or on the shortest smooth line if there isn't */
-window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;}};
+window._spcFn={get sculptAreas(){return sculptAreas;},get surfaceShape(){return surfaceShape;},get lineScore(){return lineScore;},get seatLines(){return seatLines;},get pieceGeo(){return pieceGeo;},get minCut(){return minCut;},get areaVote(){return areaVote;},get readPhoto(){return readPhoto;},get figView(){return figView;},get figViewSide(){return figViewSide;},get camFit(){return camFit;},get camWarpPts(){return camWarpPts;},get camFrame(){return camFrame;}};
 /* Where the color lines sit on the sculpt. A crease is an edge whose faces turn 15 degrees or more; it is a groove when
    the neighbor's center rises above this face's plane. Counted on faces people see. */
 function lineScore(active,hid){let tot=0,on=0,gr=0;const per={};
@@ -3233,13 +3484,23 @@ function restorePrintMarks(hid){if(!S.printMarks)return;const LB=S.regions.map(r
   S.blurMap=[];
   for(const m of S.printMarks){let W=near(m.W);const B=near(m.B);if(W<0||B<0||W===B)continue;const W0=W;W=unblur(W,B);if(W!==W0&&!S.blurMap.some(q=>q[0]===W0))S.blurMap.push([W0,S.regions[W0].rgb.slice(),S.regions[W].rgb.slice()]);if(W===B)continue;(S.printPairs=S.printPairs||new Map()).set(m.pi,[W,B,W0]);for(const i of m.faces)if(S.label[i]===B&&!hid[i]){S.label[i]=W;n++;}}
   (window._spcDbg=window._spcDbg||{}).printMarksBack=n;if(n)sumAreas();}
+/* hue of a color in degrees, the plain red-green-blue way */
+function spcHue(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(d<1e-9)return 0;let h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;return h<0?h+360:h;}
 /* two paints the eye cannot tell apart (two whites three steps apart) are one paint: kept as two, each is matched to a
    filament on its own, and a helmet's white went to a beige while the body's stayed white. The smaller joins the larger. */
 function twinPaints(byFaces){try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];const LB=S.regions.map(r=>C.lab(...r.rgb)),to=S.regions.map((r,i)=>i);
     /* at the end a paint is judged by the color its own faces really have (a paint made for a head starts from a guess) */
     if(byFaces&&S.raw){const acc=S.regions.map(()=>[0,0,0,0]);for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l<0)continue;const a=S.area[i],q=acc[l];q[0]+=S.raw[i*3]*a;q[1]+=S.raw[i*3+1]*a;q[2]+=S.raw[i*3+2]*a;q[3]+=a;}
       acc.forEach((q,i)=>{if(q[3]>0&&!S.regions[i].piping&&!S.regions[i].role)LB[i]=C.lab(q[0]/q[3],q[1]/q[3],q[2]/q[3]);});}
-    const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x||!(ar[x]>0))continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&!S.regions[y].piping&&!S.regions[y].manual&&C.dE(LB[x],LB[y])<5)to[y]=x;}}
+    /* a very dark paint with a tint of its own (an indigo costume beside black boots) is three steps from black by the numbers and
+       plainly another paint to the eye. Its tint is read as hue and saturation, which hold at low light where the usual measure
+       collapses: tinted (saturation 0.3+, and bright enough for that to mean something) beside untinted is two paints, when
+       each is a real share of the figure */
+    const RGBm=S.regions.map(r=>r.rgb.slice());if(byFaces&&S.raw){const acc=S.regions.map(()=>[0,0,0,0]);for(let i=0;i<S.nFaces;i++){const l=S.label[i];if(l<0)continue;const a=S.area[i],q=acc[l];q[0]+=S.raw[i*3]*a;q[1]+=S.raw[i*3+1]*a;q[2]+=S.raw[i*3+2]*a;q[3]+=a;}acc.forEach((q,i)=>{if(q[3]>0)RGBm[i]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]];});}
+    const totA=ar.reduce((a,b)=>a+b,0),tintOf=i=>{const [r,g,b]=S.regions[i].rgb, /* the paint's own color: the mean of its faces is muddied by every glint and every skin pixel that strayed in */mx=Math.max(r,g,b),mn=Math.min(r,g,b);return mx>=0.055?{s:(mx-mn)/mx,h:spcHue(r,g,b)}:{s:0,h:0};};
+    const tinted=(x,y)=>{((window._spcDbg=window._spcDbg||{}).tint0=window._spcDbg.tint0||[]).push([x,y,LB[x][0].toFixed(1),LB[y][0].toFixed(1),Math.round(ar[x]),Math.round(ar[y]),Math.round(totA)]);if(window._spcNoTint||LB[x][0]>=22||LB[y][0]>=22||ar[x]<0.06*totA||ar[y]<0.06*totA)return false;const a=tintOf(x),b=tintOf(y);const hi=a.s>=b.s?x:y,th=a.s>=b.s?a:b,tl=a.s>=b.s?b:a;((window._spcDbg=window._spcDbg||{}).tint=window._spcDbg.tint||[]).push([x,y,RGBm[x].map(v=>Math.round(v*255)).join(','),RGBm[y].map(v=>Math.round(v*255)).join(','),a.s.toFixed(2),b.s.toFixed(2)]);
+      if(th.s>=0.4&&tl.s<=0.3){S.regions[hi].tint=th.h;return true;}return false;};
+    const ord=S.regions.map((r,i)=>i).sort((a,b)=>ar[b]-ar[a]);for(let ii=0;ii<ord.length;ii++){const x=ord[ii];if(to[x]!==x||!(ar[x]>0))continue;for(let jj=ii+1;jj<ord.length;jj++){const y=ord[jj];if(to[y]===y&&ar[y]>0&&!S.regions[y].piping&&!S.regions[y].manual&&C.dE(LB[x],LB[y])<5&&!tinted(x,y))to[y]=x;}}
     if(to.some((t,i)=>t!==i)){for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)S.label[i]=to[S.label[i]];const dbg=(window._spcDbg=window._spcDbg||{});dbg.twinPaint=(dbg.twinPaint||[]).concat(to.map((t,i)=>t!==i?[C.rgb2hex(S.regions[i].rgb),C.rgb2hex(S.regions[t].rgb)]:null).filter(Boolean));}}catch(e){console.warn('twinPaint',e);}}
 /* a sliver of a paint (under 1% of the figure) whose color is a mix of two main paints is the blur where those two meet on
    a colored model, not a paint of its own (a pink-brown between red and white went to a brown filament on an ear disc):
@@ -3477,10 +3738,60 @@ function groundFill(active,gnd){
     for(let t=0;t<n;t++)if(gnd[o+t])S.label[o+t]=b;}
 }
 /* ---------- the photos ---------- */
+/* the figure cut out of a photo whose backdrop is not one color. Returns null when the border IS one color (the plain
+   backdrop is handled as before); otherwise the figure's box, and with full its mask */
+function busyCut(im,W,H,full){const N=W*H,L=new Float32Array(N*3);
+  {const T=new Float32Array(N*3);for(let i=0;i<N;i++){const l=C.lab(im[i*4]/255,im[i*4+1]/255,im[i*4+2]/255);T[i*3]=l[0];T[i*3+1]=l[1];T[i*3+2]=l[2];}
+    /* a 5x5 blur: the grain of stone and the speckle of a print are not colors */
+    const R=2,A=new Float32Array(N*3);for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;for(let i=-R;i<=R;i++){const xx=x+i;if(xx<0||xx>=W)continue;const o=(y*W+xx)*3;a+=T[o];b+=T[o+1];c+=T[o+2];m++;}const o=(y*W+x)*3;A[o]=a/m;A[o+1]=b/m;A[o+2]=c/m;}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;for(let i=-R;i<=R;i++){const yy=y+i;if(yy<0||yy>=H)continue;const o=(yy*W+x)*3;a+=A[o];b+=A[o+1];c+=A[o+2];m++;}const o=(y*W+x)*3;L[o]=a/m;L[o+1]=b/m;L[o+2]=c/m;}}
+  const bw=Math.max(4,Math.round(W/40)),B=[];for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(x<bw||x>=W-bw||y<bw||y>=H-bw)B.push(y*W+x);
+  /* one backdrop color? */
+  if(!full){const med=[0,1,2].map(k=>{const a=B.map(j=>L[j*3+k]).sort((p,q)=>p-q);return a[a.length>>1];});let nn=0;for(const j of B)if(Math.hypot(L[j*3]-med[0],L[j*3+1]-med[1],L[j*3+2]-med[2])<=14)nn++;if(nn>=0.93*B.length)return null;}
+  /* the border's colors: k-means, seeded farthest-first */
+  const K=10,cen=[[L[B[0]*3],L[B[0]*3+1],L[B[0]*3+2]]];const dmin=new Float32Array(B.length).fill(1e9);
+  while(cen.length<K){const c=cen[cen.length-1];let bi=0,bd=-1;for(let i=0;i<B.length;i++){const j=B[i],d=(L[j*3]-c[0])**2+(L[j*3+1]-c[1])**2+(L[j*3+2]-c[2])**2;if(d<dmin[i])dmin[i]=d;if(dmin[i]>bd){bd=dmin[i];bi=i;}}if(bd<9)break;const j=B[bi];cen.push([L[j*3],L[j*3+1],L[j*3+2]]);}
+  for(let it=0;it<8;it++){const s=cen.map(()=>[0,0,0,0]);for(const j of B){let b=0,bd=1e9;for(let c=0;c<cen.length;c++){const d=(L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2;if(d<bd){bd=d;b=c;}}s[b][0]+=L[j*3];s[b][1]+=L[j*3+1];s[b][2]+=L[j*3+2];s[b][3]++;}
+    s.forEach((q,c)=>{if(q[3])cen[c]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]];cen[c].n=q[3];});}
+  /* a color only a few border pixels have (a dark crumb on the counter) is not the backdrop: kept, it would let the backdrop run
+     into every dark part of the figure */
+  {const keep=cen.filter(c=>(c.n||0)>=0.02*B.length);if(keep.length){cen.length=0;cen.push(...keep);}}
+  const near=new Uint8Array(N);for(let j=0;j<N;j++){for(let c=0;c<cen.length;c++){if((L[j*3]-cen[c][0])**2+(L[j*3+1]-cen[c][1])**2+(L[j*3+2]-cen[c][2])**2<81){near[j]=1;break;}}}
+  const bg=new Uint8Array(N),st=[];const push=j=>{if(!bg[j]&&near[j]){bg[j]=1;st.push(j);}};
+  for(let x=0;x<W;x++){push(x);push((H-1)*W+x);}for(let y=0;y<H;y++){push(y*W);push(y*W+W-1);}
+  while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push(j-1);if(x<W-1)push(j+1);if(y>0)push(j-W);if(y<H-1)push(j+W);}
+  /* what is left, less whatever hangs on by a thread (a crumb on the counter touching a boot): eroded, the largest piece kept, grown back */
+  const r=Math.max(1,Math.round(H/400)),er=new Uint8Array(N);
+  for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(bg[j])continue;let ok=1;for(let dy=-r;dy<=r&&ok;dy++)for(let dx=-r;dx<=r;dx++)if(bg[j+dy*W+dx]){ok=0;break;}er[j]=ok;}
+  const lab=new Int32Array(N);let best=0,bn=0,nl=0;for(let j0=0;j0<N;j0++){if(!er[j0]||lab[j0])continue;nl++;let n=0;lab[j0]=nl;st.push(j0);
+    while(st.length){const j=st.pop(),x=j%W;n++;for(const k of [j-1,j+1,j-W,j+W]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===W-1))continue;if(er[k]&&!lab[k]){lab[k]=nl;st.push(k);}}}
+    if(n>bn){bn=n;best=nl;}}
+  if(!bn)return null;
+  const fg=new Uint8Array(N);let x0=W,x1=0,y0=H,y1=0;
+  for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const j=y*W+x;if(lab[j]!==best)continue;for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const k=j+dy*W+dx;if(!bg[k])fg[k]=1;}if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  /* backdrop seen through the figure (between the legs, inside a bent arm) is cut off from the border, so the flood never got
+     there: a backdrop-colored patch enclosed by the figure is a hole when it is big (over 0.4% of the figure). A small one may
+     as well be paint the color of the counter, and stays figure */
+  if(full){let na=0;for(let j=0;j<N;j++)if(fg[j])na++;const seen=new Uint8Array(N);
+    /* only the backdrop's main colors count here (a seventh of the border or more): a shadow's dark gray is a border color too,
+       and a dark costume enclosed by the rest of the figure is not a hole */
+    const big=cen.filter(c=>(c.n||0)>=0.14*B.length),nearBig=j=>{for(const c of big)if((L[j*3]-c[0])**2+(L[j*3+1]-c[1])**2+(L[j*3+2]-c[2])**2<81)return true;return false;};
+    for(let j0=0;j0<N;j0++){if(!fg[j0]||!near[j0]||seen[j0]||!nearBig(j0))continue;const comp=[j0];seen[j0]=1;for(let h=0;h<comp.length;h++){const j=comp[h],x=j%W;for(const k of [j-1,j+1,j-W,j+W]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===W-1))continue;if(fg[k]&&near[k]&&!seen[k]&&nearBig(k)){seen[k]=1;comp.push(k);}}}
+      if(comp.length>=0.004*na)for(const j of comp)fg[j]=0;}}
+  return {x0:x0-r,y0:y0-r,x1:x1+r,y1:y1+r,fg:full?fg:null};}
 async function readPhoto(file){
   S.photoC=S.photoC||new Map();if(S.photoC.has(file))return S.photoC.get(file);
-  const bmp=await createImageBitmap(file),sc=Math.min(1,1100/bmp.height),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
-  const cv=new OffscreenCanvas(W,H),cx=cv.getContext("2d");cx.drawImage(bmp,0,0,W,H);const im=cx.getImageData(0,0,W,H).data;
+  const bmp=await createImageBitmap(file);let crop=null,busy=null;
+  /* a figure photographed where it stands (a counter, a wall behind it) has no single backdrop color. Then the backdrop is
+     every color found round the photo's border, the figure is the largest thing that is none of them, and the photo is
+     read again closer in, on the figure alone, so a small figure in a big photo is not read at a fraction of its detail */
+  if(!window._spcNoBusy){const sc0=Math.min(1,700/bmp.height),W0=Math.round(bmp.width*sc0),H0=Math.round(bmp.height*sc0);
+    const c0=new OffscreenCanvas(W0,H0),x0c=c0.getContext("2d");x0c.drawImage(bmp,0,0,W0,H0);const r=busyCut(x0c.getImageData(0,0,W0,H0).data,W0,H0);
+    if(r){busy=true;const m=0.05*Math.max(r.x1-r.x0,r.y1-r.y0)+4;crop=[Math.max(0,(r.x0-m)/sc0),Math.max(0,(r.y0-m)/sc0),Math.min(bmp.width,(r.x1+m)/sc0),Math.min(bmp.height,(r.y1+m)/sc0)];}}
+  const sw=crop?crop[2]-crop[0]:bmp.width,sh=crop?crop[3]-crop[1]:bmp.height;
+  const sc=Math.min(1,1100/sh),W=Math.round(sw*sc),H=Math.round(sh*sc);
+  const cv=new OffscreenCanvas(W,H),cx=cv.getContext("2d");if(crop)cx.drawImage(bmp,crop[0],crop[1],sw,sh,0,0,W,H);else cx.drawImage(bmp,0,0,W,H);const im=cx.getImageData(0,0,W,H).data;
+  const cut=busy?busyCut(im,W,H,true):null;
   const L0=new Float32Array(W*H*3);for(let i=0;i<W*H;i++){const l=C.lab(im[i*4]/255,im[i*4+1]/255,im[i*4+2]/255);L0[i*3]=l[0];L0[i*3+1]=l[1];L0[i*3+2]=l[2];}
   const L=new Float32Array(W*H*3),edge=new Float32Array(W*H);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0,b=0,c=0,m=0;
@@ -3494,7 +3805,8 @@ async function readPhoto(file){
   const bg=bs.map(a=>a.sort((p,q)=>p-q)[a.length>>1]);
   const fg=new Uint8Array(W*H),rows=new Int32Array(H),cols=new Int32Array(W);
   /* background is backdrop-colored AND joined to the photo's border: white paint inside the figure is figure */
-  {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
+  if(cut&&cut.fg){for(let j=0;j<W*H;j++)if(cut.fg[j]){fg[j]=1;rows[(j/W)|0]++;cols[j%W]++;}}
+  else {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
    const push2=j=>{if(!bgm[j]&&near(j)){bgm[j]=1;st.push(j);}};
    for(let x=0;x<W;x++){push2(x);push2((H-1)*W+x);}for(let y=0;y<H;y++){push2(y*W);push2(y*W+W-1);}
    while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push2(j-1);if(x<W-1)push2(j+1);if(y>0)push2(j-W);if(y<H-1)push2(j+W);}
@@ -3506,7 +3818,7 @@ async function readPhoto(file){
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const j=y*W+x;dt[j]=Math.min(dt[j],dt[j-1]+3,dt[j-W]+3,dt[j-W-1]+4,dt[j-W+1]+4);}
   for(let y=H-2;y>0;y--)for(let x=W-2;x>0;x--){const j=y*W+x;dt[j]=Math.min(dt[j],dt[j+1]+3,dt[j+W]+3,dt[j+W+1]+4,dt[j+W-1]+4);}
   for(let j=0;j<W*H;j++)dt[j]/=3;
-  const ph={W,H,L,edge,fg,dt,box:[x0,y0,x1,y1],name:file.name,rgb:Uint8Array.from(im.filter((_,k)=>k%4!==3))};S.photoC.set(file,ph);return ph;
+  const ph={W,H,L,edge,fg,dt,box:[x0,y0,x1,y1],name:file.name,casual:!!busy,rgb:Uint8Array.from(im.filter((_,k)=>k%4!==3))};S.photoC.set(file,ph);return ph;
 }
 /* the paints, read off the photos: the figure's pixels (not edges, not the backdrop) grouped by color.
    A darker twin of a color is its shadow, a paler one its shine: both fold into it */
@@ -3560,14 +3872,67 @@ async function photoPalette(files){
       const t=((X[0]-A[0])*AB[0]+(X[1]-A[1])*AB[1]+(X[2]-A[2])*AB[2])/n2;if(t<0.15||t>0.85)continue;
       if(Math.hypot(A[0]+t*AB[0]-X[0],A[1]+t*AB[1]-X[1],A[2]+t*AB[2]-X[2])>12)continue;
       const to=t<0.5?G[a]:G[b];to.area+=G[x].area;to.ks.push(...G[x].ks);G.splice(x,1);again=true;break;}}
+  /* Small accents are kept: lips, an eye, a buckle are a few dozen pixels of a hand-held photo, far too few to win a color of
+     their own above, so they drown in the paint round them. A compact blob of strong color unlike every paint found (not a line:
+     a line is where two paints blur) is a paint of its own, however small */
+  let casualAny=false;for(const f of files.slice(0,6)){const ph=S.photoC.get(f);if(ph&&ph.casual)casualAny=true;}
+  if(casualAny&&!window._spcNoAccent)try{const gl=G.map(g=>C.lab(...g.rgb)),idx=dims.map(([w,h])=>new Int32Array(w*h).fill(-1));
+    for(let i=0;i<N;i++){const l0=L[i*3],a=L[i*3+1],b=L[i*3+2];if(Math.hypot(a,b)<40)continue;let ok=true;for(const g of gl)if(Math.hypot(l0-g[0],a-g[1],b-g[2])<30){ok=false;break;}if(ok)idx[Pos[i*3]][Pos[i*3+2]*dims[Pos[i*3]][0]+Pos[i*3+1]]=i;}
+    const comps=[];idx.forEach((g,p)=>{const [w,h]=dims[p],seen=new Uint8Array(w*h);for(let s0=0;s0<w*h;s0++){if(g[s0]<0||seen[s0])continue;const c=[s0];seen[s0]=1;let x0=1e9,x1=-1,y0=1e9,y1=-1,core=0;
+        for(let q=0;q<c.length;q++){const j=c[q],x=j%w,y=(j-x)/w;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);if(x>0&&y>0&&x<w-1&&y<h-1&&g[j-1]>=0&&g[j+1]>=0&&g[j-w]>=0&&g[j+w]>=0)core++;
+          for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const k=yy*w+xx;if(g[k]>=0&&!seen[k]){seen[k]=1;c.push(k);}}}
+        if(c.length>=12&&core>=4&&c.length>=0.3*(x1-x0+1)*(y1-y0+1)){const m=[0,0,0,0,0,0];for(const j of c){const i=g[j];for(let k=0;k<3;k++){m[k]+=L[i*3+k];m[3+k]+=Rs[i*3+k];}}comps.push({n:c.length,lab:m.slice(0,3).map(v=>v/c.length),rgb:m.slice(3).map(v=>v/c.length/255)});}}});
+    comps.sort((a,b)=>b.n-a.n);const acc=[];for(const c of comps){const t=acc.find(a=>C.dE(a.lab,c.lab)<20);if(t)t.n+=c.n;else if(acc.length<2)acc.push(c);}
+    for(const a of acc){cents.push(a.lab);G.push({rgb:a.rgb,area:a.n,ks:[cents.length-1],accent:true,solid:1});}
+    (window._spcDbg=window._spcDbg||{}).accents=acc.map(a=>a.rgb.map(v=>Math.round(v*255)).join(',')+' x'+a.n).join(' | ');}catch(e){console.warn('accents',e);}
   const tot=G.reduce((s,q)=>s+q.area,0);
-  const big0=G.filter(q=>q.area>=0.004*tot),keep=G.filter(q=>q.area>=0.004*tot||(q.area>=0.0012*tot&&big0.every(b=>C.dE(C.lab(...b.rgb),C.lab(...q.rgb))>18))).sort((a,b)=>b.area-a.area) /* a small paint unlike every other (a face) stays */,out=keep.map(q=>q.rgb);
+  if(window._spcPalDump)window._spcPalDbg=G.map(q=>[q.rgb.map(v=>Math.round(v*255)).join(','),+(q.area/tot*100).toFixed(3),+solidOf(q.ks).toFixed(2)]);
+  const big0=G.filter(q=>q.area>=0.004*tot),keep=G.filter(q=>q.accent||q.area>=0.004*tot||(q.area>=0.0012*tot&&big0.every(b=>C.dE(C.lab(...b.rgb),C.lab(...q.rgb))>18))).sort((a,b)=>b.area-a.area) /* a small paint unlike every other (a face) stays */,out=keep.map(q=>q.rgb);out.accent=keep.map(q=>!!q.accent);
   /* every k-means color points at the paint it ended up in: a photo pixel reads as its paint, glare and sheen included */
   const parent=new Int32Array(cents.length).fill(-1);keep.forEach((q,i)=>q.ks.forEach(k=>parent[k]=i));
   const kl=keep.map(q=>C.lab(...q.rgb));for(let k=0;k<cents.length;k++)if(parent[k]<0){let b=0,bd=Infinity;kl.forEach((l,i)=>{const d=C.dE(l,cents[k]);if(d<bd){bd=d;b=i;}});parent[k]=b;}
   out.classify=(l0,l1,l2)=>{let b=0,bd=Infinity;for(let c=0;c<cents.length;c++){const d=(l0-cents[c][0])**2+(l1-cents[c][1])**2+(l2-cents[c][2])**2;if(d<bd){bd=d;b=c;}}return parent[b];};
   return out;
 }
+/* A photo taken by hand is not the flat, level view the figure's own outline is: the phone looks down a little, stands a hand's
+   width away, is turned a few degrees. So for such a photo the camera is found: where it stood (how far round, how high, how
+   near, how tilted) so that the figure seen from there has the photo's outline. The figure is then re-drawn as that camera
+   saw it, and everything that lays photo on figure works on the re-drawn one as it does on a level view.
+   cam: az degrees round from the front (0 front, 180 back, 90 from her left), th degrees above level, R distance (Infinity: far), roll */
+function camAxes(cam){const a=cam.az*Math.PI/180,t=cam.th*Math.PI/180,dir=[Math.sin(a)*Math.cos(t),-Math.cos(a)*Math.cos(t),Math.sin(t)],f=[-dir[0],-dir[1],-dir[2]];
+  let r=[f[1],-f[0],0];const l=Math.hypot(r[0],r[1])||1;r=[r[0]/l,r[1]/l,0];const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  const ro=(cam.roll||0)*Math.PI/180,c=Math.cos(ro),s=Math.sin(ro);return {dir,r:[c*r[0]+s*u[0],c*r[1]+s*u[1],c*r[2]+s*u[2]],u:[-s*r[0]+c*u[0],-s*r[1]+c*u[1],-s*r[2]+c*u[2]]};}
+/* points as the camera sees them: [across, depth (nearer is smaller), up] in the figure's own millimetres at its middle */
+function camWarpPts(cam,ctr,v){const {dir,r,u}=camAxes(cam),o=new Float32Array(v.length),R=cam.R;
+  for(let i=0;i<v.length;i+=3){const x=v[i]-ctr[0],y=v[i+1]-ctr[1],z=v[i+2]-ctr[2],d=x*dir[0]+y*dir[1]+z*dir[2],k=isFinite(R)?R/Math.max(1,R-d):1;
+    o[i]=(x*r[0]+y*r[1]+z*r[2])*k;o[i+1]=-d;o[i+2]=(x*u[0]+y*u[1]+z*u[2])*k;}return o;}
+function camWarpNrm(cam,fn){const {dir,r,u}=camAxes(cam),o=new Float32Array(fn.length);for(let i=0;i<fn.length;i+=3){const x=fn[i],y=fn[i+1],z=fn[i+2];o[i]=x*r[0]+y*r[1]+z*r[2];o[i+1]=-(x*dir[0]+y*dir[1]+z*dir[2]);o[i+2]=x*u[0]+y*u[1]+z*u[2];}return o;}
+/* the camera for a photo, looking from about az: the one whose view of the figure overlaps the photo's cut-out most */
+function camFit(ph,pts,ctr,az){const GH=200,GW=200,[px0,py0,px1,py1]=ph.box,ps=(py1-py0)/GH,pcx=(px0+px1)/2,pm=new Uint8Array(GW*GH);
+  /* the photo's cut-out on a grid, with a margin all round: the cut-out's own box may be stretched by a shadow or a crumb at the feet */
+  const MG=20;
+  const sc=(py1-py0)/(GH-2*MG); /* photo pixels per grid cell */
+  for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++){const x=Math.round(pcx+(gx-GW/2)*sc),y=Math.round(py0+(gy-MG+0.5)*sc);if(x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x])pm[gy*GW+gx]=1;}
+  let H=0;{let z0=Infinity,z1=-Infinity;for(let i=2;i<pts.length;i+=3){if(pts[i]<z0)z0=pts[i];if(pts[i]>z1)z1=pts[i];}H=z1-z0;}
+  const fm=new Uint8Array(GW*GH);
+  /* ds, dx, dy: the figure's size and place in the photo, as a factor on the cut-out's height and shifts in fractions of it */
+  const iou=cam=>{const w=camWarpPts(cam,ctr,pts);let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;for(let i=0;i<w.length;i+=3){if(w[i]<u0)u0=w[i];if(w[i]>u1)u1=w[i];if(w[i+2]<v0)v0=w[i+2];if(w[i+2]>v1)v1=w[i+2];}
+    const hh=GH-2*MG,k=hh*cam.ds/(v1-v0),uc=(u0+u1)/2,ox=GW/2+cam.dx*hh,oy=MG+cam.dy*hh;fm.fill(0);
+    for(let i=0;i<w.length;i+=3){const gx=Math.round((w[i]-uc)*k+ox),gy=Math.round((v1-w[i+2])*k+oy-0.5);if(gx<1||gy<0||gx>=GW-1||gy>=GH)continue;const o=gy*GW+gx;fm[o]=1;fm[o-1]=1;fm[o+1]=1;}
+    let both=0,any=0;for(let i=0;i<GW*GH;i++){const a=fm[i],b=pm[i];if(a|b)any++;if(a&b)both++;}return any?both/any:0;};
+  let best=null;const tryC=c=>{const s=iou(c);if(!best||s>best.iou)best={...c,iou:s};};
+  for(const R of [Infinity,5*H,3*H,2*H])for(let th=0;th<=45;th+=7.5)for(let dl=-22.5;dl<=22.5;dl+=7.5)tryC({az:az+dl,th,R,roll:0,ds:1,dx:0,dy:0});
+  for(let step=4;step>=0.5;step/=2){let moved=true,guard=0;while(moved&&guard++<10){moved=false;const b0=best.iou;
+      for(const [k,d] of [["th",step],["th",-step],["az",step],["az",-step],["roll",step/2],["roll",-step/2],["ds",step/100],["ds",-step/100],["dx",step/200],["dx",-step/200],["dy",step/200],["dy",-step/200]]){const c={az:best.az,th:best.th,R:best.R,roll:best.roll,ds:best.ds,dx:best.dx,dy:best.dy};c[k]+=d;
+        if(c.th<-5||c.th>60||Math.abs(c.roll)>10||Math.abs(c.az-az)>30||c.ds<0.8||c.ds>1.2||Math.abs(c.dx)>0.15||Math.abs(c.dy)>0.15)continue;tryC(c);}
+      for(const R of [Infinity,8*H,5*H,4*H,3*H,2.5*H,2*H,1.6*H,1.3*H])if(R!==best.R)tryC({az:best.az,th:best.th,R,roll:best.roll,ds:best.ds,dx:best.dx,dy:best.dy});
+      if(best.iou>b0+1e-4)moved=true;}}
+  /* where the figure's own box lands in the photo: what the face lookups go by, in place of the cut-out's box */
+  const hgt=(py1-py0)*best.ds,cx=pcx+best.dx*(py1-py0),top=py0+best.dy*(py1-py0);best.box=[cx-1,top,cx+1,top+hgt];
+  return best;}
+/* the figure and its pieces as that camera saw them, laid out as a level front view: figView and every face lookup then work unchanged */
+function camFrame(cam,ctr,fv,geos){const w=fv.map(({v,f})=>({v:camWarpPts(cam,ctr,v),f})),V=figView(w,-1);
+  return {V,geos:geos?geos.map(g=>({...g,c:camWarpPts(cam,ctr,g.c),fn:camWarpNrm(cam,g.fn),v:null})):null};}
 /* the figure seen from its side: camera on +x (d=1) or -x (d=-1). Same layout as figView, with y across */
 function figViewSide(fv,d){const sw=fv.map(({v,f})=>{const w=new Float32Array(v.length);for(let i=0;i<v.length;i+=3){w[i]=d*v[i+1];w[i+1]=-d*v[i];w[i+2]=v[i+2];}return {v:w,f};});
   /* in the swapped frame x across is d*y and the camera sits on -y: figView(.., -1) */
@@ -3593,13 +3958,42 @@ async function photoProject(files,fig,active,regM){
   const fv=fig.map(p=>({v:C.xf(p.M,p.m.v),f:p.m.f})),views={"-1":figView(fv,-1),"1":figView(fv,1)};
   const photos=[];for(const f of files.slice(0,6))photos.push(await readPhoto(f));
   const iF=photos.findIndex(ph=>/front/i.test(ph.name)),iB=photos.findIndex(ph=>/back|rear|behind/i.test(ph.name));
-  const use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
+  /* hand-held photos: the camera each was taken from (see camFit) */
+  const cctr=[0,0,0],cpts=(()=>{let n=0,b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];fv.forEach(({v})=>{n+=v.length/3;for(let i=0;i<v.length;i+=3)for(let k=0;k<3;k++){if(v[i+k]<b[k])b[k]=v[i+k];if(v[i+k]>b[3+k])b[3+k]=v[i+k];}});for(let k=0;k<3;k++)cctr[k]=(b[k]+b[3+k])/2;
+    const st=Math.max(1,Math.floor(n/45000)),o=[];fv.forEach(({v})=>{for(let i=0;i<v.length;i+=3*st)o.push(v[i],v[i+1],v[i+2]);});return Float32Array.from(o);})();
+  const fits=new Map(),fitOf=(pIdx,az)=>{const k=pIdx+":"+az;if(!fits.has(k))fits.set(k,camFit(photos[pIdx],cpts,cctr,az));return fits.get(k);};
+  const frames=new Map(),azOf=(axis,d)=>axis==="y"?(d<0?0:180):(d>0?90:-90);
+  const vwFor=(pIdx,axis,d)=>{if(!photos[pIdx].casual||window._spcNoCam)return viewOf(axis,d);const az=azOf(axis,d),k=pIdx+":"+az;
+    if(!frames.has(k)){const cam=fitOf(pIdx,az),fr=camFrame(cam,cctr,fv,geos);frames.set(k,{V:fr.V,geos:fr.geos,cam,box:cam.box,h:(X,Y)=>X,dp:(X,Y)=>Y,cs:(g,t)=>-g.fn[t*3+1]});}return frames.get(k);};
+  let use=[[iF>=0?iF:0,-1]];if(iB>=0&&iB!==use[0][0])use.push([iB,1]);else if(iF<0&&photos.length===2)use.push([1,1]);
   /* side photos (left / right in the name) come after front and back, which tell which side each one shows */
-  const sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
+  let sides=photos.map((ph,i)=>i).filter(i=>/left|right|side/i.test(photos[i].name)&&!use.some(u2=>u2[0]===i));
+  /* photos straight off a phone say nothing in their names. Then each photo's outline is laid on the figure's from the front, the
+     back and both sides, and it is the view it overlaps best. Front and back outlines are mirror images of each other: where the
+     figure is too even-sided for that to tell, the front is the photo with more going on in its top fifth (a face, not the back of a head) */
+  let sideKnown=null;
+  if(photos.length>1&&!photos.some(ph=>/front|back|rear|behind|left|right|side/i.test(ph.name))&&!window._spcNoAutoView){
+    const sv={"1":figViewSide(fv,1),"-1":figViewSide(fv,-1)};
+    const iou=(ph,V)=>{const [px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let both=0,any=0;
+      const hw=Math.max((V.fx1-V.fx0)/2,(px1-px0)/2/s)+4;
+      for(let ry=V.fy0;ry<=V.fy1;ry+=3)for(let rx=Math.round(fcx-hw);rx<=fcx+hw;rx+=3){const a=rx>=0&&rx<V.RW&&V.dep[ry*V.RW+rx]<Infinity;const x=Math.round(pcx+(rx-fcx)*s),y=Math.round(py0+(ry-V.fy0)*s),b=x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x]===1;if(a||b)any++;if(a&&b)both++;}
+      return any?both/any:0;};
+    const sc=[];for(let i=0;i<photos.length;i++){const ph=photos[i];if(ph.casual&&!window._spcNoCam){const f=fitOf(i,0).iou;sc.push({f,b:f,l:fitOf(i,90).iou,r:fitOf(i,-90).iou});await tick();}else sc.push({f:iou(ph,views["-1"]),b:iou(ph,views["1"]),l:iou(ph,sv["1"]),r:iou(ph,sv["-1"])});}
+    const busy=ph=>{const [px0,py0,px1,py1]=ph.box,y1=py0+0.2*(py1-py0);let n=0,m=[0,0,0];for(let y=py0;y<y1;y+=2)for(let x=px0;x<=px1;x+=2){const j=y*ph.W+x;if(!ph.fg[j])continue;n++;for(let k=0;k<3;k++)m[k]+=ph.L[j*3+k];}if(!n)return 0;m=m.map(x=>x/n);let v=0;
+      for(let y=py0;y<y1;y+=2)for(let x=px0;x<=px1;x+=2){const j=y*ph.W+x;if(!ph.fg[j])continue;v+=Math.hypot(ph.L[j*3]-m[0],ph.L[j*3+1]-m[1],ph.L[j*3+2]-m[2]);}return v/n;};
+    const wide=[],narrow=[];sc.forEach((q,i)=>(Math.max(q.f,q.b)>=Math.max(q.l,q.r)?wide:narrow).push(i));
+    if(wide.length){let F=wide[0],B=wide.length>1?wide[1]:-1;
+      if(B>=0){const d=(sc[F].f+sc[B].b)-(sc[F].b+sc[B].f);if(d<-0.03||(Math.abs(d)<=0.03&&busy(photos[B])>busy(photos[F]))){const t=F;F=B;B=t;}}
+      else if(sc[F].b>sc[F].f+0.03){B=F;F=-1;}
+      use=[];if(F>=0)use.push([F,-1]);if(B>=0)use.push([B,1]);
+      sides=narrow.slice();sideKnown=new Map(narrow.map(i=>[i,sc[i].l>=sc[i].r?1:-1]));
+      (window._spcDbg=window._spcDbg||{}).autoView=photos.map((ph,i)=>ph.name+":"+(i===F?"front":i===B?"back":sideKnown.has(i)?(sideKnown.get(i)>0?"side+x":"side-x"):"unused")+" "+[sc[i].f,sc[i].b,sc[i].l,sc[i].r].map(x=>x.toFixed(2)).join("/"));
+      log("Views read from the photos themselves: "+photos.map((ph,i)=>ph.name+" = "+(i===F?"front":i===B?"back":sideKnown.has(i)?(sideKnown.get(i)>0?"her left side":"her right side"):"not used")).join(", ")+".");}}
   const rgb=new Float32Array(S.nFaces*3).fill(-1),tru=new Float32Array(S.nFaces*3).fill(-1),wt=new Float32Array(S.nFaces);let pal=null;try{pal=await photoPalette(files);}catch(e){}
   /* each photo pixel read as a paint. Glare on a gloss black reads as a gray paint (silver): a gray patch that is
      mostly ringed by black, within a few percent of the photo, is the black's glare. A silver belt is wide and stays */
   const cmaps=photos.map(()=>null);
+  S.accentFaces=new Map();S.accentRGB={};
   const classOf=(pIdx,j)=>{if(!cmaps[pIdx]){const ph=photos[pIdx],W=ph.W,H=ph.H,cm=new Int16Array(W*H).fill(-1);
       for(let i=0;i<W*H;i++)if(ph.fg[i])cm[i]=pal.classify(ph.L[i*3],ph.L[i*3+1],ph.L[i*3+2]);
       const pl=pal.map(c=>C.lab(...c)),gray=pl.map(l=>Math.hypot(l[1],l[2])<10&&l[0]>38),dark=pl.map((l,i)=>!gray[i]&&l[0]<40&&Math.hypot(l[1],l[2])<20);
@@ -3639,22 +4033,47 @@ async function photoProject(files,fig,active,regM){
     const a=bt*Math.PI/180;
     pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
     return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
-  const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;
-    for(const g of geos){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
-      for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15)continue;if(!dry&&cs<=wt[o+t])continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
-        if(rx<0||ry<0||rx>=V.RW||ry>=V.RH||vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4)continue; /* a part may sit a few mm inside the whole figure */
+  /* (hand-held photos, no colored model) the head is lined up on its own outline. The camera is found from the whole figure's
+     outline, and a posed toy's head never sits exactly as the plate's pieces assemble: a millimetre or two off puts the lips on
+     the nose and the mask line through an eye. The top and sides of a head stand clear against the backdrop, so the head is slid,
+     turned and sized until its own outline (its upper three quarters; below that hair lies on the shoulders) covers the photo's */
+  const outlineFit=(g,ph,V,vw,s,pcx,fcx,py0)=>{const cs0=0.4;let h0=Infinity,h1=-Infinity,z0=Infinity,z1=-Infinity;const vis=[];
+    for(let t=0;t<g.n;t++){if(vw.cs(g,t)<0.05)continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y);vis.push(H,Z);if(H<h0)h0=H;if(H>h1)h1=H;if(Z<z0)z0=Z;if(Z>z1)z1=Z;}
+    if(vis.length<400)return null;const zc=z0+0.25*(z1-z0),M=4,gw=Math.ceil((h1-h0+2*M)/cs0),gh=Math.ceil((z1-zc+M)/cs0),occ=new Uint8Array(gw*gh);
+    for(let k=0;k<vis.length;k+=2){if(vis[k+1]<zc)continue;const u=Math.floor((vis[k]-h0+M)/cs0),w=Math.floor((vis[k+1]-zc)/cs0);for(let dw=-1;dw<=1;dw++)for(let du=-1;du<=1;du++){const uu=u+du,ww=w+dw;if(uu>=0&&ww>=0&&uu<gw&&ww<gh)occ[ww*gw+uu]=1;}}
+    const ch=(h0+h1)/2,cz=(z0+z1)/2,score=(dh,dz,co,si,sc0)=>{let sc=0;for(let w=0;w<gh;w++)for(let u=0;u<gw;u++){const H=h0-M+(u+0.5)*cs0,Z=zc+(w+0.5)*cs0,a=H-ch,b=Z-cz,H2=ch+sc0*(co*a-si*b)+dh,Z2=cz+sc0*(si*a+co*b)+dz;
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s),fg=(x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x])?1:0;sc+=fg===occ[w*gw+u]?1:-1;}return sc;};
+    const N=gw*gh,base=score(0,0,1,0,1),R=3;let best=base,bh=0,bz=0,bt=0,bs=1;
+    for(let dh=-R;dh<=R+1e-9;dh+=0.3)for(let dz=-R;dz<=R+1e-9;dz+=0.3){const sc=score(dh,dz,1,0,1)-0.004*N*Math.hypot(dh,dz)/R;if(sc>best){best=sc;bh=dh;bz=dz;}}
+    for(let pass=0;pass<2;pass++){for(const th of [-8,-6,-4,-2,0,2,4,6,8])for(const sz of [0.94,0.96,0.98,1,1.02,1.04,1.06]){const a=th*Math.PI/180,sc=score(bh,bz,Math.cos(a),Math.sin(a),sz)-0.004*N*(Math.hypot(bh,bz)/R+Math.abs(th)/8+Math.abs(sz-1)/0.06);if(sc>best+1e-9){best=sc;bt=th;bs=sz;}}
+      const a=bt*Math.PI/180,co=Math.cos(a),si=Math.sin(a);let h2=bh,z2=bz;for(let dh=bh-0.6;dh<=bh+0.6+1e-9;dh+=0.15)for(let dz=bz-0.6;dz<=bz+0.6+1e-9;dz+=0.15){const sc=score(dh,dz,co,si,bs)-0.004*N*(Math.hypot(dh,dz)/R+Math.abs(bt)/8+Math.abs(bs-1)/0.06);if(sc>best+1e-9){best=sc;h2=dh;z2=dz;}}bh=h2;bz=z2;}
+    const note=S.parts[g.pi].name.replace(/^.*?_\d+_/,"").slice(0,12)+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" cover "+(base/N).toFixed(3)+">"+(score(bh,bz,Math.cos(bt*Math.PI/180),Math.sin(bt*Math.PI/180),bs)/N).toFixed(3);
+    ((window._spcDbg=window._spcDbg||{}).headFit=window._spcDbg.headFit||[]).push(note);
+    if(Math.hypot(bh,bz)>=R-0.01||Math.abs(bt)>=8)return null;const a=bt*Math.PI/180;return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
+  const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=vw.box||ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;const guardR=(vw.cam&&!S.colored&&!window._spcNoGuard)?(+(window._spcGuardMM||2.2))*Math.abs(V.sy(1)-V.sy(0)):0,GC=[1,0.707,0,-0.707,-1,-0.707,0,0.707],GS=[0,0.707,1,0.707,0,-0.707,-1,-0.707];const st=[0,0,0,0,0,0];((window._spcDbg=window._spcDbg||{}).paintStats=window._spcDbg.paintStats||[]).push([ph.name,dry?'dry':'paint',vw.cam?'cam az '+vw.cam.az.toFixed(0):'flat',st]);
+    for(const g of (vw.geos||geos)){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):(!S.colored&&!dry&&vw.cam&&!window._spcNoHeadFit&&/head/i.test(S.parts[g.pi].name))?outlineFit(g,ph,V,vw,s,pcx,fcx,py0):null;
+      for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15){st[0]++;continue;}if(!dry&&cs<=wt[o+t]){st[1]++;continue;}const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
+        if(rx<0||ry<0||rx>=V.RW||ry>=V.RH){st[2]++;continue;}if(vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4){st[3]++;continue;} /* a part may sit a few mm inside the whole figure */
+        /* (hand-held photos) a face right beside something that stands well in front of it — the hip beside the hanging arm, the neck
+           under the hair — may be covered in the photo, where the figure was posed a little differently from the plate's pieces. What
+           the photo shows there is as likely the thing in front. Such a face is left for its surroundings to decide */
+        if(guardR>0){const d0=vw.dp(X,Y)-3;let cov=false;for(let q=0;q<16&&!cov;q++){const rr=q<8?guardR:guardR*0.5,ax=Math.round(rx+rr*GC[q&7]),ay=Math.round(ry+rr*GS[q&7]);if(ax<0||ay<0||ax>=V.RW||ay>=V.RH)continue;if(V.dep[ay*V.RW+ax]<d0)cov=true;}if(cov){st[3]++;continue;}}
         let H2=H,Z2=Z;if(ft){const u=H-ft.ch,w=Z-ft.cz;H2=ft.ch+ft.sc*(ft.co*u-ft.si*w)+ft.dh;Z2=ft.cz+ft.sc*(ft.si*u+ft.co*w)+ft.dz;}
-        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j])continue;
-        const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j]){st[4]++;continue;}st[5]++;
+        const ci=pal&&pal.classify?classOf(pIdx,j):-1,c=ci>=0?pal[ci]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];if(!dry&&ci>=0&&pal.accent&&pal.accent[ci]){S.accentFaces.set(o+t,ci);S.accentRGB[ci]=pal[ci];}
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
     await tick();return n?agree/n:0;};
   if(pal&&pal.classify)for(let i=0;i<photos.length;i++){classOf(i,0);await tick();}
-  for(const [pIdx,d] of use)await paint(pIdx,viewOf("y",d),false);
+  for(const [pIdx,d] of use)await paint(pIdx,vwFor(pIdx,"y",d),false);
   /* each side photo: whichever side of the figure it agrees with where front/back already saw */
-  const sideUse=[];for(const i of sides){const a=await paint(i,viewOf("x",1),true),b=await paint(i,viewOf("x",-1),true);sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
+  const sideUse=[];for(const i of sides){const a=await paint(i,vwFor(i,"x",1),true),b=await paint(i,vwFor(i,"x",-1),true);if(sideKnown&&sideKnown.has(i)){const d=sideKnown.get(i);sideUse.push([i,d,d>0?a:b]);}else sideUse.push([i,a>=b?1:-1,Math.max(a,b)]);}
   (window._spcDbg=window._spcDbg||{}).sides=sideUse.map(([i,d,a])=>photos[i].name+":"+d+":"+a.toFixed(2));
-  if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,viewOf("x",d),false);
+  if(!window._spcNoSides)for(const [i,d,a] of sideUse)if(a>0.3)await paint(i,vwFor(i,"x",d),false);
+  /* which photo is which view, and its camera: the per-piece guide that follows uses the same */
+  S.photoCasual=photos.some(ph=>ph.casual);
+  S.photoViews={use:use.map(u2=>u2.slice()),cams:use.map(([i,d])=>photos[i].casual&&!window._spcNoCam?fitOf(i,azOf("y",d)):null)};
+  (window._spcDbg=window._spcDbg||{}).cams=[...fits].map(([k,c])=>photos[+k.split(":")[0]].name+" az"+k.split(":")[1]+": iou "+c.iou.toFixed(3)+" az "+c.az.toFixed(1)+" up "+c.th.toFixed(1)+" R "+(isFinite(c.R)?c.R.toFixed(0):"far")+" roll "+c.roll.toFixed(1)+" size "+c.ds.toFixed(3)+" shift "+c.dx.toFixed(3)+","+c.dy.toFixed(3));
   /* what a photo really saw, and the photo's own color there (not the palette color): kept for the per-area vote */
   S.photoSeen=Uint8Array.from(wt,w=>w>0?1:0);S.photoTrue=tru;S.photoWt=wt;
   /* unseen faces: the nearest seen face's color */
@@ -3699,6 +4118,9 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
   else if(photos.length>=2&&(isFront(photos[1])&&!isFront(photos[0])||isBack(photos[0])&&!isBack(photos[1]))){use.push([1,-1],[0,1]);}
   else if(photos.length===1)use.push([0,score[0][-1]<=score[0][1]*1.1?-1:1]);
   else{const a=score[0][-1]+score[1][1],b=score[0][1]+score[1][-1];if(a<=b)use.push([0,-1],[1,1]);else use.push([0,1],[1,-1]);}
+  /* the views were already worked out when the photos were first laid on (unnamed phone photos, hand-held cameras): the same here */
+  const camFr=new Map();if(S.photoViews&&S.photoViews.use.every(u2=>u2[0]<photos.length)){use.length=0;S.photoViews.use.forEach((u2,k)=>{use.push(u2.slice());const cam=S.photoViews.cams[k];
+      if(cam){let b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];fv.forEach(({v})=>{for(let i=0;i<v.length;i+=3)for(let j=0;j<3;j++){if(v[i+j]<b[j])b[j]=v[i+j];if(v[i+j]>b[3+j])b[3+j]=v[i+j];}});const fr=camFrame(cam,[(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2],fv,geo);fr.box=cam.box;camFr.set(u2[0],fr);}});}
   dbg.photos=photos.map((ph,i)=>({name:ph.name,size:[ph.W,ph.H],box:ph.box,score:[+score[i][-1].toFixed(1),+score[i][1].toFixed(1)]}));
   dbg.use=use;dbg.fits=[];
   /* per face and color: how far the photo is from that color, looking a few pixels round the spot, so a
@@ -3706,8 +4128,8 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
   const R0=S.regions.length,dist=new Float32Array(S.nFaces*R0).fill(40),w=new Float32Array(S.nFaces),sure=new Float32Array(S.nFaces*2).fill(-1);
   const offs=[[0,0]];for(const r of [2,4])for(let k=0;k<8;k++)offs.push([Math.round(r*Math.cos(k*Math.PI/4)),Math.round(r*Math.sin(k*Math.PI/4))]);
   const fitsOK=[],calS=photos.map(()=>({}));
-  for(const [pIdx,d] of use){const ph=photos[pIdx],V=views[d],toP=mapper(ph,V),R=Math.round(0.035*ph.H);
-    for(const g of geo){const o=S.offs[g.pi],svAll=seenBy(g,V,toP);
+  for(const [pIdx,d] of use){const ph=photos[pIdx],cf=camFr.get(pIdx),V=cf?cf.V:views[d],toP=mapper(cf&&cf.box?{box:cf.box}:ph,V),R=Math.round(0.035*ph.H);
+    for(const g of (cf?cf.geos:geo)){const o=S.offs[g.pi],svAll=seenBy(g,V,toP);
       /* a long piece (a whole leg, an arm) is lined up in sections: the boot can sit differently from the thigh */
       let z0=Infinity,z1=-Infinity;svAll.forEach(s=>{const z=g.c[s[0]*3+2];if(z<z0)z0=z;if(z>z1)z1=z;});
       const nch=Math.max(1,Math.min(3,Math.round((z1-z0)/35)));
@@ -4132,8 +4554,17 @@ function matchFilaments(slots){
     if(i<0){const k=(((S.project&&S.project.ps)||{}).filament_colour||[]).findIndex(c=>hx(c)===h);C.PAL.push({vendor:"",type:"PLA",color:"Filament "+(k+1)+" #"+h,hex:"#"+h,owned:true,fromFile:true});i=C.PAL.length-1;}return i;}).filter(i=>i>=0);
   if(fileFil.length)PL.length=0,PL.push(...palLab());
   (window._spcDbg=window._spcDbg||{}).fileFil=fileFil.map(i=>C.PAL[i].hex+" "+(C.PAL[i].color||""));
-  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
+  /* a skin-toned filament the file already holds is the skin filament: the owner put it there for that, and a second one beside it
+     would be one more spool to load. Skin-toned: light, warm and muted. The nearest such to the shelf's own skin filament */
+  const fileSkin=()=>{if(window._spcNoFileSkin)return -1;const sk=C.PAL.findIndex(f=>f.skin&&f.owned!==false),ref=sk>=0?PL[sk]:[80,8,18];let b=-1,bd=Infinity;
+    for(const i of fileFil){const l=PL[i],c=Math.hypot(l[1],l[2]);if(l[0]<60||l[1]<-2||l[2]<4||c<7||c>42)continue;const d=C.dE(l,ref);if(d<bd){bd=d;b=i;}}return bd<=28?b:-1;};
+  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin){const fs=fileSkin();if(fs>=0&&allowed.includes(fs)){r.fil=fs;r.dE=C.dE(C.lab(...r.rgb),PL[fs]);return;}}if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
        a dark maroon hair is Dark Chocolate, not the Red that happens to be loaded */
+    /* a dark paint kept apart from black for its tint takes the filament of that hue: the nearest hue on the shelf among the colored
+       filaments, and of two as near, the darker (an indigo costume photographed nearly black is Indigo Purple, not Black) */
+    if(r.tint!=null&&!r.skin&&!r.hair){let kb=-1,ks=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])<15)continue;const hxs=String(C.PAL[i].hex||'').replace('#',''),R=parseInt(hxs.slice(0,2),16)/255,G=parseInt(hxs.slice(2,4),16)/255,B=parseInt(hxs.slice(4,6),16)/255;
+        let dh=Math.abs(spcHue(R,G,B)-r.tint);if(dh>180)dh=360-dh;if(dh>25)continue;const sc=dh+PL[i][0]*0.25+pen(i);if(sc<ks){ks=sc;kb=i;}}
+      if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     /* a paint this dark is black to the eye whatever tint the model's texture gave it (hair rendered a maroon-black) */
     if(l[0]<20&&r.crown&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     const viaHue=b>=0&&C.dE(l,PL[b])>=20;
@@ -4155,7 +4586,7 @@ function renderRegions(){
   const box=q("spcRegions");
   if(!S.regions.length||!S.label){box.innerHTML="";return;}
   /* the filaments on the figure, for the choice of support filament */
-  {const sel=q("spcSupFil");if(sel){const cur=sel.value,seen=new Set(),ops=['<option value="-1">main color</option>'];
+  {const sel=q("spcSupFil");if(sel){const cur=sel.value,seen=new Set(),ops=['<option value="-1">each piece\'s own color</option>'];
     [...S.regions].filter(r=>r.area>0&&C.PAL[r.fil]).sort((x,y)=>y.area-x.area).forEach(r=>{if(seen.has(r.fil))return;seen.add(r.fil);ops.push(`<option value="${r.fil}">${esc(C.fname(C.PAL[r.fil]))}</option>`);});
     sel.innerHTML=ops.join("");if([...sel.options].some(o=>o.value===cur))sel.value=cur;}}
   const tot=S.regions.reduce((s,r)=>s+r.area,0)||1, PL=palLab();
@@ -4272,7 +4703,7 @@ q("spcSave").onclick=async()=>{
     const fils=oldFc.map((h,i)=>({keep:true,hex:h.slice(0,7).toUpperCase(),fid:((ps0.filament_ids||[])[i])||""}));
     const slot=new Map();
     order.forEach(pf=>{const p=C.PAL[pf],hex=p.hex.toUpperCase();
-      let k=fils.findIndex(f=>f.hex===hex&&(!f.keep||!p.fid||!f.fid||f.fid===p.fid));
+      let k=fils.findIndex(f=>f.hex===hex&&(!f.keep||!p.fid||!f.fid||f.fid===p.fid));if(k<0)k=fils.findIndex(f=>f.keep&&f.hex===hex); /* the same color already in the file is the same slot, whatever make it is listed as */
       if(k<0){fils.push({...p,hex,type:p.type||p.ptype||"PLA"});k=fils.length-1;}
       slot.set(pf,k+1);});
     /* the strokes, in filament slots */
@@ -4290,6 +4721,11 @@ q("spcSave").onclick=async()=>{
     if(!list.length)throw new Error("Nothing colored to save yet.");
     /* supports print in one filament: the one picked, else the figure's main color */
     {const pick=q("spcSupFil")?+q("spcSupFil").value:-1;globalThis._spcSupportSlot=(pick>=0&&slot.has(pick))?slot.get(pick):(order.length?slot.get(order[0]):0);}
+    /* left on its default, each piece's supports print in the paint they touch: of the piece's surface that faces down as it lies
+       on the plate (off the bed itself), the filament holding the most. A support scar then matches the surface it is on */
+    {const by=new Map(),pick=q("spcSupFil")?+q("spcSupFil").value:-1;if(pick<0&&!window._spcNoSupportBy)list.forEach((p,k)=>{const st=states[k],M=p.Mplate||p.M,fn=C.faceNormals(p.m,M),v=C.xf(M,p.m.v),f=p.m.f,n=f.length/3;let z0=Infinity;for(let i=2;i<v.length;i+=3)if(v[i]<z0)z0=v[i];
+        const a=new Map();let tot=0;for(let t=0;t<n;t++){if(fn[t*3+2]>-0.5)continue;const z=(v[f[t*3]*3+2]+v[f[t*3+1]*3+2]+v[f[t*3+2]*3+2])/3;if(z<z0+0.4)continue;const ar=S.area[S.offs[S.parts.indexOf(p)]+t];a.set(st[t],(a.get(st[t])||0)+ar);tot+=ar;}
+        let b=0,ba=0;for(const [sl,x] of a)if(x>ba){ba=x;b=sl;}if(b>0&&tot>=2)by.set(String(p.objectid),b);});globalThis._spcSupportBy=by;}
     const p1s=/P1S|P1P/i.test(String((ps0&&(ps0.printer_model||""))||"")+" "+String((ps0&&(ps0.printer_settings_id||""))||""));
     const blob=await C.save3MF({project:S.project,parts:list},fils,states);
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);
