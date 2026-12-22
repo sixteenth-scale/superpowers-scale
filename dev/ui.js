@@ -195,7 +195,7 @@ function renderPieces(){
 }
 
 /* ---------- color it ---------- */
-q("spcGo").onclick=()=>run().catch(e=>{q("spcGo").disabled=false;console.error(e);
+q("spcGo").onclick=()=>run().catch(e=>{q("spcGo").disabled=false;console.error(e);console.log("PS STACKTRACE "+(e&&e.stack||"").replace(/\n/g," | ").slice(0,900));
   if(e.url){q("spcLog").innerHTML=`<span class="err">${esc(e.message)}</span>\n1. <a href="${esc(e.url)}" target="_blank" rel="noopener">Download the painted figure</a> (a .glb file — no extra Meshy credits)\n2. Drop it into box 3\n3. Click Color it again`;return;}
   log(e.message||String(e),true);});
 /* ---- test-harness checkpoints: the run's state is stored in the browser's own database at two points, so a later run of
@@ -1027,6 +1027,7 @@ async function run(){S.patterned=false;
            small raised area owns that area. The photo lost the rest of it to the broad paint on either side */
         else if(strong&&trimP.size&&tot>=1.5&&tot<40&&!window._spcNoTrimWhole){let tb=-1,ta=0;for(const [l,x] of q)if(trimP.has(l)&&x>ta){ta=x;tb=l;}if(tb>=0&&ta>=0.35*tot){win.set(a,tb);tw++;}}}
       if(strong){for(let t=0;t<n;t++){const w=win.get(ar[t]),l=S.label[o+t];if(w!=null&&l>=0&&l!==w&&!hid[o+t]&&!prot.has(l)&&!(S.printZone&&S.printZone[o+t])){S.label[o+t]=w;mv++;}}continue;}
+      if(/head/i.test(p.name))continue; /* on a head a sliver along a crease is a hairline, a mask's edge, a brow: checked against a head painted by hand, joining them lost more than it gained */
       /* slivers on the border: patches of another paint in a decided area, every face of which is within a few faces of the area's edge */
       const edge=new Uint8Array(n);for(let t=0;t<n;t++)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&ar[u]!==ar[t]){edge[t]=1;break;}}
       const g=pieceGeo(pi,typeof regM!=='undefined'?regM:null),seen=new Uint8Array(n);
