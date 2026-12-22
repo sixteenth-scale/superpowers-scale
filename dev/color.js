@@ -800,7 +800,10 @@ function paintStrings(p,states,M){const _t0=performance.now();let _pa=0;
     if(kids.every(k=>k.leaf!==undefined&&k.leaf===kids[0].leaf))return {leaf:kids[0].leaf};return {kids};}
   /* straight paint lines (see straightLines): the side of each smoothed border decides the paint */
   const SL=straightLines(wv,W.f,states,{sigma:+(globalThis._spcLineSigma||1.0),snap:/(torso|chest|body)/i.test(p.name||""),snapR:0.7,snapW:0.7,snapOnly:globalThis._spcSnapStates||null}); /* (crease snapping on the torso's emblem; limbs' stripes are drawn on their cords already) */
-  const needs=t=>SL.inBand[t]===1;
+  /* faces nobody sees once the figure is together (a peg, a socket, a cut face) are not drawn fine: a color line there is
+     refined to a twentieth of a millimetre for nothing, and on a flat cut face that is minutes of work and megabytes of file */
+  const HID=(()=>{try{const h=globalThis._spcHidOf?globalThis._spcHidOf(p):null;return h&&h.length===states.length?h:null;}catch(e){return null;}})();
+  const needs=t=>SL.inBand[t]===1&&!(HID&&HID[t]);
   /* strokes: piping laid as a line of one width along a smooth centre line. Near a stroke the paint is decided
      exactly by the distance to that line (within half the width it is the stroke's paint; on the faces the stroke
      owns, anything else is the paint round it), so its edges are true parallel curves at any resolution. */
