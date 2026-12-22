@@ -1064,6 +1064,25 @@ async function run(){S.patterned=false;
         let b=-1,bn=0;for(const [l,x] of rim)if(x>bn){bn=x;b=l;}const w=(b>=0&&tot>=3&&bn>=0.6*tot)?b:main;if(c.length>200)dbgJ.push([S.parts[pi].name.slice(0,10),m0>=0?S.parts[m0].name.slice(0,10):'-',c.length,[...rim].map(([l,x])=>l+':'+Math.round(x)).join(','),'->'+w]);
         for(const t of c)if(S.label[o+t]!==w){S.label[o+t]=w;mv++;}}}
     (window._spcDbg=window._spcDbg||{}).hidJoin=mv;window._spcDbg.hidGroups=dbgJ;}catch(e){console.warn('hidJoin',e);}
+  /* (photos only) the small accents the photos showed (lips, a buckle) go on last, so no tidying pass before this takes them for
+     specks. Each is painted where the photo saw it; where that is most of a small sculpted area (the lips), the whole area */
+  if(S.photoOnlyRun&&S.accentFaces&&S.accentFaces.size&&!window._spcNoAccent)try{const by=new Map(),note=[];for(const [f,k] of S.accentFaces){if(hid[f])continue;let q=by.get(k);if(!q){q=[];by.set(k,q);}q.push(f);}
+    for(const [k,fs] of by){let a0=0;for(const f of fs)a0+=S.area[f];if(a0<0.15){note.push('too small '+a0.toFixed(2));continue;}
+      const ri=S.regions.length;S.regions.push({id:ri,rgb:S.accentRGB[k],fil:-1,area:0,dE:0,patch:true,accent:true});const set=new Set(fs),where=[];
+      /* an accent is a sculpted thing (lips are modelled as lips): the small sculpted areas it lands on are painted whole, and what
+         spills onto the broad surface round them is dropped. A head is the same left and right, so the mirror image counts too */
+      set.clear();for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,own=fs.filter(f=>f>=o&&f<o+n).map(f=>f-o);if(!own.length)continue;where.push(p.name+' '+own.length);
+        if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi],st=new Map(),cov=new Set(own);
+        let mir=null;if(/head/i.test(p.name)){const g=pieceGeo(pi,null);let xs=0,k=0;for(let t=0;t<n;t+=7){xs+=g.c[t*3];k++;}const x0=xs/k,G=C.grid(g.c,0.8);mir=t=>{const [u,d]=G.near(2*x0-g.c[t*3],g.c[t*3+1],g.c[t*3+2],0.8);return (u>=0&&d<=0.8&&!hid[o+u])?u:-1;};for(const t of own){const u=mir(t);if(u>=0)cov.add(u);}}
+        const ownS=new Set(own);let seenA=0;for(const t of own)seenA+=S.area[o+t];
+        for(let t=0;t<n;t++){if(hid[o+t])continue;let q=st.get(ar[t]);if(!q){q=[0,0];st.set(ar[t],q);}q[0]+=S.area[o+t];if(ownS.has(t))q[1]+=S.area[o+t];}
+        /* the areas it covers best, until they add up to about what the photo showed: no more paint than was seen */
+        const take=new Set();let got=0;for(const [a,q] of [...st].filter(([a,q])=>q[0]<4&&q[1]>=0.3*q[0]).sort((x,y)=>y[1][1]/y[1][0]-x[1][1]/x[1][0])){if(got+q[0]>1.3*seenA&&take.size)break;take.add(a);got+=q[0];}
+        if(mir&&take.size){const tw=new Map();for(let t=0;t<n;t++){if(hid[o+t]||!take.has(ar[t]))continue;const u=mir(t);if(u>=0&&!take.has(ar[u])){const k=ar[t]+'>'+ar[u];tw.set(k,(tw.get(k)||0)+S.area[o+t]);}}
+          for(const [k,x] of tw){const [a,b]=k.split('>').map(Number),qa=st.get(a),qb=st.get(b);if(qb&&qb[0]<4&&x>=0.5*qa[0]&&qb[0]<2*qa[0])take.add(b);}}
+        if(take.size){for(let t=0;t<n;t++)if(!hid[o+t]&&take.has(ar[t]))set.add(o+t);}else for(const t of own)set.add(o+t);}
+      let a1=0;for(const f of set){S.label[f]=ri;a1+=S.area[f];}note.push(S.accentRGB[k].map(v=>Math.round(v*255)).join(',')+' seen '+a0.toFixed(2)+' painted '+a1.toFixed(2)+' mm2 on '+where.join('; '));}
+    (window._spcDbg=window._spcDbg||{}).accentPaint=note.join(' | ');}catch(e){console.warn('accentPaint',e);}
   /* one mesh used twice carries one paint job in the file: after the last steps its copies are made the same again, face for face, from the copy the photos saw more of */
   try{const groups=new Map();for(const pi of active){const p=S.parts[pi],k=p.src?p.src.path+':'+p.src.id:null;if(!k)continue;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(pi);}
     for(const g of groups.values()){if(g.length<2)continue;const n=S.parts[g[0]].m.f.length/3;if(!g.every(pi=>S.parts[pi].m.f.length/3===n))continue;
@@ -3837,8 +3856,22 @@ async function photoPalette(files){
       const t=((X[0]-A[0])*AB[0]+(X[1]-A[1])*AB[1]+(X[2]-A[2])*AB[2])/n2;if(t<0.15||t>0.85)continue;
       if(Math.hypot(A[0]+t*AB[0]-X[0],A[1]+t*AB[1]-X[1],A[2]+t*AB[2]-X[2])>12)continue;
       const to=t<0.5?G[a]:G[b];to.area+=G[x].area;to.ks.push(...G[x].ks);G.splice(x,1);again=true;break;}}
+  /* Small accents are kept: lips, an eye, a buckle are a few dozen pixels of a hand-held photo, far too few to win a color of
+     their own above, so they drown in the paint round them. A compact blob of strong color unlike every paint found (not a line:
+     a line is where two paints blur) is a paint of its own, however small */
+  let casualAny=false;for(const f of files.slice(0,6)){const ph=S.photoC.get(f);if(ph&&ph.casual)casualAny=true;}
+  if(casualAny&&!window._spcNoAccent)try{const gl=G.map(g=>C.lab(...g.rgb)),idx=dims.map(([w,h])=>new Int32Array(w*h).fill(-1));
+    for(let i=0;i<N;i++){const l0=L[i*3],a=L[i*3+1],b=L[i*3+2];if(Math.hypot(a,b)<40)continue;let ok=true;for(const g of gl)if(Math.hypot(l0-g[0],a-g[1],b-g[2])<30){ok=false;break;}if(ok)idx[Pos[i*3]][Pos[i*3+2]*dims[Pos[i*3]][0]+Pos[i*3+1]]=i;}
+    const comps=[];idx.forEach((g,p)=>{const [w,h]=dims[p],seen=new Uint8Array(w*h);for(let s0=0;s0<w*h;s0++){if(g[s0]<0||seen[s0])continue;const c=[s0];seen[s0]=1;let x0=1e9,x1=-1,y0=1e9,y1=-1,core=0;
+        for(let q=0;q<c.length;q++){const j=c[q],x=j%w,y=(j-x)/w;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);if(x>0&&y>0&&x<w-1&&y<h-1&&g[j-1]>=0&&g[j+1]>=0&&g[j-w]>=0&&g[j+w]>=0)core++;
+          for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const k=yy*w+xx;if(g[k]>=0&&!seen[k]){seen[k]=1;c.push(k);}}}
+        if(c.length>=12&&core>=4&&c.length>=0.3*(x1-x0+1)*(y1-y0+1)){const m=[0,0,0,0,0,0];for(const j of c){const i=g[j];for(let k=0;k<3;k++){m[k]+=L[i*3+k];m[3+k]+=Rs[i*3+k];}}comps.push({n:c.length,lab:m.slice(0,3).map(v=>v/c.length),rgb:m.slice(3).map(v=>v/c.length/255)});}}});
+    comps.sort((a,b)=>b.n-a.n);const acc=[];for(const c of comps){const t=acc.find(a=>C.dE(a.lab,c.lab)<20);if(t)t.n+=c.n;else if(acc.length<2)acc.push(c);}
+    for(const a of acc){cents.push(a.lab);G.push({rgb:a.rgb,area:a.n,ks:[cents.length-1],accent:true,solid:1});}
+    (window._spcDbg=window._spcDbg||{}).accents=acc.map(a=>a.rgb.map(v=>Math.round(v*255)).join(',')+' x'+a.n).join(' | ');}catch(e){console.warn('accents',e);}
   const tot=G.reduce((s,q)=>s+q.area,0);
-  const big0=G.filter(q=>q.area>=0.004*tot),keep=G.filter(q=>q.area>=0.004*tot||(q.area>=0.0012*tot&&big0.every(b=>C.dE(C.lab(...b.rgb),C.lab(...q.rgb))>18))).sort((a,b)=>b.area-a.area) /* a small paint unlike every other (a face) stays */,out=keep.map(q=>q.rgb);
+  if(window._spcPalDump)window._spcPalDbg=G.map(q=>[q.rgb.map(v=>Math.round(v*255)).join(','),+(q.area/tot*100).toFixed(3),+solidOf(q.ks).toFixed(2)]);
+  const big0=G.filter(q=>q.area>=0.004*tot),keep=G.filter(q=>q.accent||q.area>=0.004*tot||(q.area>=0.0012*tot&&big0.every(b=>C.dE(C.lab(...b.rgb),C.lab(...q.rgb))>18))).sort((a,b)=>b.area-a.area) /* a small paint unlike every other (a face) stays */,out=keep.map(q=>q.rgb);out.accent=keep.map(q=>!!q.accent);
   /* every k-means color points at the paint it ended up in: a photo pixel reads as its paint, glare and sheen included */
   const parent=new Int32Array(cents.length).fill(-1);keep.forEach((q,i)=>q.ks.forEach(k=>parent[k]=i));
   const kl=keep.map(q=>C.lab(...q.rgb));for(let k=0;k<cents.length;k++)if(parent[k]<0){let b=0,bd=Infinity;kl.forEach((l,i)=>{const d=C.dE(l,cents[k]);if(d<bd){bd=d;b=i;}});parent[k]=b;}
@@ -3944,6 +3977,7 @@ async function photoProject(files,fig,active,regM){
   /* each photo pixel read as a paint. Glare on a gloss black reads as a gray paint (silver): a gray patch that is
      mostly ringed by black, within a few percent of the photo, is the black's glare. A silver belt is wide and stays */
   const cmaps=photos.map(()=>null);
+  S.accentFaces=new Map();S.accentRGB={};
   const classOf=(pIdx,j)=>{if(!cmaps[pIdx]){const ph=photos[pIdx],W=ph.W,H=ph.H,cm=new Int16Array(W*H).fill(-1);
       for(let i=0;i<W*H;i++)if(ph.fg[i])cm[i]=pal.classify(ph.L[i*3],ph.L[i*3+1],ph.L[i*3+2]);
       const pl=pal.map(c=>C.lab(...c)),gray=pl.map(l=>Math.hypot(l[1],l[2])<10&&l[0]>38),dark=pl.map((l,i)=>!gray[i]&&l[0]<40&&Math.hypot(l[1],l[2])<20);
@@ -3983,8 +4017,25 @@ async function photoProject(files,fig,active,regM){
     const a=bt*Math.PI/180;
     pfit.push(S.parts[g.pi].name.replace(/^.*?_\d+_/,"")+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" +"+((best-base)/N).toFixed(3));
     return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
+  /* (hand-held photos, no colored model) the head is lined up on its own outline. The camera is found from the whole figure's
+     outline, and a posed toy's head never sits exactly as the plate's pieces assemble: a millimetre or two off puts the lips on
+     the nose and the mask line through an eye. The top and sides of a head stand clear against the backdrop, so the head is slid,
+     turned and sized until its own outline (its upper three quarters; below that hair lies on the shoulders) covers the photo's */
+  const outlineFit=(g,ph,V,vw,s,pcx,fcx,py0)=>{const cs0=0.4;let h0=Infinity,h1=-Infinity,z0=Infinity,z1=-Infinity;const vis=[];
+    for(let t=0;t<g.n;t++){if(vw.cs(g,t)<0.05)continue;const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y);vis.push(H,Z);if(H<h0)h0=H;if(H>h1)h1=H;if(Z<z0)z0=Z;if(Z>z1)z1=Z;}
+    if(vis.length<400)return null;const zc=z0+0.25*(z1-z0),M=4,gw=Math.ceil((h1-h0+2*M)/cs0),gh=Math.ceil((z1-zc+M)/cs0),occ=new Uint8Array(gw*gh);
+    for(let k=0;k<vis.length;k+=2){if(vis[k+1]<zc)continue;const u=Math.floor((vis[k]-h0+M)/cs0),w=Math.floor((vis[k+1]-zc)/cs0);for(let dw=-1;dw<=1;dw++)for(let du=-1;du<=1;du++){const uu=u+du,ww=w+dw;if(uu>=0&&ww>=0&&uu<gw&&ww<gh)occ[ww*gw+uu]=1;}}
+    const ch=(h0+h1)/2,cz=(z0+z1)/2,score=(dh,dz,co,si,sc0)=>{let sc=0;for(let w=0;w<gh;w++)for(let u=0;u<gw;u++){const H=h0-M+(u+0.5)*cs0,Z=zc+(w+0.5)*cs0,a=H-ch,b=Z-cz,H2=ch+sc0*(co*a-si*b)+dh,Z2=cz+sc0*(si*a+co*b)+dz;
+        const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s),fg=(x>=0&&y>=0&&x<ph.W&&y<ph.H&&ph.fg[y*ph.W+x])?1:0;sc+=fg===occ[w*gw+u]?1:-1;}return sc;};
+    const N=gw*gh,base=score(0,0,1,0,1),R=3;let best=base,bh=0,bz=0,bt=0,bs=1;
+    for(let dh=-R;dh<=R+1e-9;dh+=0.3)for(let dz=-R;dz<=R+1e-9;dz+=0.3){const sc=score(dh,dz,1,0,1)-0.004*N*Math.hypot(dh,dz)/R;if(sc>best){best=sc;bh=dh;bz=dz;}}
+    for(let pass=0;pass<2;pass++){for(const th of [-8,-6,-4,-2,0,2,4,6,8])for(const sz of [0.94,0.96,0.98,1,1.02,1.04,1.06]){const a=th*Math.PI/180,sc=score(bh,bz,Math.cos(a),Math.sin(a),sz)-0.004*N*(Math.hypot(bh,bz)/R+Math.abs(th)/8+Math.abs(sz-1)/0.06);if(sc>best+1e-9){best=sc;bt=th;bs=sz;}}
+      const a=bt*Math.PI/180,co=Math.cos(a),si=Math.sin(a);let h2=bh,z2=bz;for(let dh=bh-0.6;dh<=bh+0.6+1e-9;dh+=0.15)for(let dz=bz-0.6;dz<=bz+0.6+1e-9;dz+=0.15){const sc=score(dh,dz,co,si,bs)-0.004*N*(Math.hypot(dh,dz)/R+Math.abs(bt)/8+Math.abs(bs-1)/0.06);if(sc>best+1e-9){best=sc;h2=dh;z2=dz;}}bh=h2;bz=z2;}
+    const note=S.parts[g.pi].name.replace(/^.*?_\d+_/,"").slice(0,12)+" "+ph.name.slice(0,10)+" "+bh.toFixed(2)+"/"+bz.toFixed(2)+" "+bt+"deg x"+bs.toFixed(2)+" cover "+(base/N).toFixed(3)+">"+(score(bh,bz,Math.cos(bt*Math.PI/180),Math.sin(bt*Math.PI/180),bs)/N).toFixed(3);
+    ((window._spcDbg=window._spcDbg||{}).headFit=window._spcDbg.headFit||[]).push(note);
+    if(Math.hypot(bh,bz)>=R-0.01||Math.abs(bt)>=8)return null;const a=bt*Math.PI/180;return {ch,cz,dh:bh,dz:bz,co:Math.cos(a),si:Math.sin(a),sc:bs};};
   const paint=async(pIdx,vw,dry)=>{const ph=photos[pIdx],V=vw.V,[px0,py0,px1,py1]=vw.box||ph.box,s=(py1-py0)/Math.max(1,V.fy1-V.fy0),pcx=(px0+px1)/2,fcx=(V.fx0+V.fx1)/2;let agree=0,n=0;const guardR=(vw.cam&&!S.colored&&!window._spcNoGuard)?(+(window._spcGuardMM||2.2))*Math.abs(V.sy(1)-V.sy(0)):0,GC=[1,0.707,0,-0.707,-1,-0.707,0,0.707],GS=[0,0.707,1,0.707,0,-0.707,-1,-0.707];const st=[0,0,0,0,0,0];((window._spcDbg=window._spcDbg||{}).paintStats=window._spcDbg.paintStats||[]).push([ph.name,dry?'dry':'paint',vw.cam?'cam az '+vw.cam.az.toFixed(0):'flat',st]);
-    for(const g of (vw.geos||geos)){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):null;
+    for(const g of (vw.geos||geos)){const o=S.offs[g.pi];const ft=(S.colored&&!dry&&!window._spcNoPieceFit&&S.raw)?fitShift(g,o,ph,V,vw,s,pcx,fcx,py0):(!S.colored&&!dry&&vw.cam&&!window._spcNoHeadFit&&/head/i.test(S.parts[g.pi].name))?outlineFit(g,ph,V,vw,s,pcx,fcx,py0):null;
       for(let t=0;t<g.n;t++){const cs=vw.cs(g,t);if(cs<0.15){st[0]++;continue;}if(!dry&&cs<=wt[o+t]){st[1]++;continue;}const X=g.c[t*3],Y=g.c[t*3+1],Z=g.c[t*3+2],H=vw.h(X,Y),rx=Math.round(V.sx(H)),ry=Math.round(V.sy(Z));
         if(rx<0||ry<0||rx>=V.RW||ry>=V.RH){st[2]++;continue;}if(vw.dp(X,Y)>V.dep[ry*V.RW+rx]+4){st[3]++;continue;} /* a part may sit a few mm inside the whole figure */
         /* (hand-held photos) a face right beside something that stands well in front of it — the hip beside the hanging arm, the neck
@@ -3993,7 +4044,7 @@ async function photoProject(files,fig,active,regM){
         if(guardR>0){const d0=vw.dp(X,Y)-3;let cov=false;for(let q=0;q<16&&!cov;q++){const rr=q<8?guardR:guardR*0.5,ax=Math.round(rx+rr*GC[q&7]),ay=Math.round(ry+rr*GS[q&7]);if(ax<0||ay<0||ax>=V.RW||ay>=V.RH)continue;if(V.dep[ay*V.RW+ax]<d0)cov=true;}if(cov){st[3]++;continue;}}
         let H2=H,Z2=Z;if(ft){const u=H-ft.ch,w=Z-ft.cz;H2=ft.ch+ft.sc*(ft.co*u-ft.si*w)+ft.dh;Z2=ft.cz+ft.sc*(ft.si*u+ft.co*w)+ft.dz;}
         const x=Math.round(pcx+(V.sx(H2)-fcx)*s),y=Math.round(py0+(V.sy(Z2)-V.fy0)*s);if(x<0||y<0||x>=ph.W||y>=ph.H)continue;const j=y*ph.W+x;if(!ph.fg[j]){st[4]++;continue;}st[5]++;
-        const c=pal&&pal.classify?pal[classOf(pIdx,j)]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];
+        const ci=pal&&pal.classify?classOf(pIdx,j):-1,c=ci>=0?pal[ci]:[ph.rgb[j*3]/255,ph.rgb[j*3+1]/255,ph.rgb[j*3+2]/255];if(!dry&&ci>=0&&pal.accent&&pal.accent[ci]){S.accentFaces.set(o+t,ci);S.accentRGB[ci]=pal[ci];}
         if(dry){if(wt[o+t]>0.2){n++;if(Math.abs(c[0]-rgb[(o+t)*3])+Math.abs(c[1]-rgb[(o+t)*3+1])+Math.abs(c[2]-rgb[(o+t)*3+2])<0.15)agree++;}continue;}
         wt[o+t]=cs;for(let k=0;k<3;k++){rgb[(o+t)*3+k]=c[k];tru[(o+t)*3+k]=ph.rgb[j*3+k]/255;}}}
     await tick();return n?agree/n:0;};
