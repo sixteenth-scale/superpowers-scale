@@ -7,7 +7,7 @@ const {chromium}=require('playwright');const fs=require('fs');
  else{b=await chromium.launch({args:ARGS});pg=await b.newPage({viewport:{width:1500,height:1100}});}
  pg.on('console',m=>{const t=m.text();if(t.startsWith('PS'))console.log(t);});
  pg.on('pageerror',e=>console.log('ERR',e.message));pg.on('crash',()=>console.log('CRASH renderer'));pg.on('console',async m=>{if(/Error|error|exceed|memory/i.test(m.text())){console.log('CON',m.text().slice(0,300));for(const a of m.args()){try{const v=await a.evaluate(e=>e&&e.stack?e.stack:null);if(v)console.log('STACK',v.slice(0,1500));}catch(e){}}}});
- await pg.goto('file:///home/claude/superpowers-scale/index.html');await pg.waitForTimeout(1500);
+ await pg.goto('file://'+(process.env.INDEX||'/home/claude/superpowers-scale/index.html'));await pg.waitForTimeout(1500);
  await pg.evaluate(()=>console.log('PS hello'));
  const dropFiles=async(id,paths,types)=>{await pg.evaluate(async({id,files})=>{const dt=new DataTransfer();for(const f of files){const r=await fetch(f.url);dt.items.add(new File([await r.blob()],f.name,{type:f.type}));}
    document.getElementById(id).dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));},{id,files:paths.map((p,i)=>({url:'file://'+p,name:p.split('/').pop(),type:types[i]||''}))});};
