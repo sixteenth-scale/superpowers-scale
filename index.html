@@ -10941,10 +10941,14 @@ async function run(){S.patterned=false;
      - any run: where one paint holds 85% of an area and the rest is a sliver along the area's own border — the neighbour's paint
        spilt over the crease — the sliver joins the area. A patch inside the area, away from its border, is a detail and stays */
   if(!window._spcNoAreaSnap)try{let mv=0;const strong=!!(S.photoOnlyRun&&S.photoCasual&&!window._spcNoCasual);const prot=new Set();S.regions.forEach((r,i)=>{if(r.piping||r.manual||r.plate)prot.add(i);});
+    const trimP=new Set();let tw=0;if(strong){const sh=new Map();let all=0;for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||hid[o+t])continue;sh.set(l,(sh.get(l)||0)+S.area[o+t]);all+=S.area[o+t];}}for(const [l,x] of sh)if(x<0.06*all&&x>=0.003*all&&l!==S.skinReg)trimP.add(l);(window._spcDbg=window._spcDbg||{}).trimPaints=[...trimP].join(',');}
     for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];
       if(!S.areaC[pi]){const fn=C.faceNormals(p.m,p.M),v=C.xf(p.M,p.m.v);S.areaC[pi]=sculptAreas(pi,surfaceShape(p,S.nb[pi],fn,v));}const ar=S.areaC[pi];
       const by=new Map();for(let t=0;t<n;t++){const l=S.label[o+t];if(l<0||hid[o+t])continue;let q=by.get(ar[t]);if(!q){q=new Map();by.set(ar[t],q);}q.set(l,(q.get(l)||0)+S.area[o+t]*(strong&&S.seen&&!S.seen[o+t]?0.3:1));}
-      const win=new Map();for(const [a,q] of by){let tot=0,b=-1,ba=0;for(const [l,x] of q){tot+=x;if(x>ba){ba=x;b=l;}}if(tot>=1.5&&ba>=(strong?0.6:0.85)*tot)win.set(a,b);}
+      const win=new Map();for(const [a,q] of by){let tot=0,b=-1,ba=0;for(const [l,x] of q){tot+=x;if(x>ba){ba=x;b=l;}}if(tot>=1.5&&ba>=(strong?0.6:0.85)*tot)win.set(a,b);
+        /* a sculpted trim is painted whole: a paint that is only ever trim (a few percent of the figure) and holds a good third of a
+           small raised area owns that area. The photo lost the rest of it to the broad paint on either side */
+        else if(strong&&trimP.size&&tot>=1.5&&tot<40&&!window._spcNoTrimWhole){let tb=-1,ta=0;for(const [l,x] of q)if(trimP.has(l)&&x>ta){ta=x;tb=l;}if(tb>=0&&ta>=0.35*tot){win.set(a,tb);tw++;}}}
       if(strong){for(let t=0;t<n;t++){const w=win.get(ar[t]),l=S.label[o+t];if(w!=null&&l>=0&&l!==w&&!hid[o+t]&&!prot.has(l)&&!(S.printZone&&S.printZone[o+t])){S.label[o+t]=w;mv++;}}continue;}
       /* slivers on the border: patches of another paint in a decided area, every face of which is within a few faces of the area's edge */
       const edge=new Uint8Array(n);for(let t=0;t<n;t++)for(let e=0;e<3;e++){const u=nb[t*3+e];if(u>=0&&ar[u]!==ar[t]){edge[t]=1;break;}}
@@ -10955,7 +10959,7 @@ async function run(){S.patterned=false;
         /* how far the patch reaches in from the border: a sliver stays within 0.8 mm of it */
         let far=0;const st=Math.max(1,Math.floor(bd.length/60));for(let k=0;k<c.length&&far<=0.8;k+=Math.max(1,Math.floor(c.length/80))){const t=c[k];let d=Infinity;for(let j=0;j<bd.length;j+=st){const u=bd[j],x=Math.hypot(g.c[t*3]-g.c[u*3],g.c[t*3+1]-g.c[u*3+1],g.c[t*3+2]-g.c[u*3+2]);if(x<d)d=x;}if(d>far)far=d;}
         if(far<=0.8){for(const t of c)S.label[o+t]=w;mv+=c.length;}}}
-    (window._spcDbg=window._spcDbg||{}).areaSnap=mv;}catch(e){console.warn('areaSnap',e);}
+    (window._spcDbg=window._spcDbg||{}).areaSnap=mv;window._spcDbg.trimWhole=tw;}catch(e){console.warn('areaSnap',e);}
   /* A piece that is all but one color is one color: a paint that holds under a fiftieth of what shows of a piece, and only as
      specks (each under a square millimetre), is not a detail anyone painted, and every speck costs a filament change. Each joins
      the paint round it. Not on a head (an eye is a speck that matters), and never trim, hand-set paint or a print's marks */
