@@ -1070,6 +1070,10 @@ async function save3MF(S,fils,faceState){
     if(msb){let t=new TextDecoder().decode(msb);
       t=t.replace(/(key="filament_maps" value=")([^"]*)"/g,(m,a,v)=>{const s=v.trim().split(/\s+/);while(s.length<fils.length)s.push(s[s.length-1]||"1");return a+s.slice(0,fils.length).join(" ")+'"';});
       t=t.replace(/(key="filament_volume_maps" value=")([^"]*)"/g,(m,a,v)=>{const s=v.trim().split(/\s+/);while(s.length<fils.length)s.push(s[s.length-1]||"0");return a+s.slice(0,fils.length).join(" ")+'"';});
+      /* each piece's own support filament (see ui.js): written on the piece, where Bambu Studio keeps a per-object setting */
+      const sb=globalThis._spcSupportBy;if(sb&&sb.size)t=t.replace(/(<object id="(\d+)">)([\s\S]*?)(?=<part |<\/object>)/g,(m,head,id,body)=>{const sl=sb.get(id);if(!sl)return m;
+          body=body.replace(/\s*<metadata key="support_(interface_)?filament" value="[^"]*"\/>/g,"");const ind=(/\n(\s*)<metadata /.exec(body)||[0,"    "])[1];
+          return head+body.replace(/\s*$/,"")+`\n${ind}<metadata key="support_filament" value="${sl}"/>\n${ind}<metadata key="support_interface_filament" value="${sl}"/>\n${ind}`;});
       files.set("Metadata/model_settings.config",t);}
     const ps=applyFigureProfile(setFilaments(JSON.parse(JSON.stringify(pr.ps||minimalSettings([{hex:"#FFFFFF",vendor:"Bambu Lab",fid:"GFA00",type:"PLA Basic"}]))),fils));
     /* a slot nothing is painted with, of a type Bambu Studio warns about under a 0.2 nozzle (translucent, silk, metal...),
