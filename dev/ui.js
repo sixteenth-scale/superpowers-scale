@@ -104,7 +104,7 @@ hookDrop("spcDropI","spcFileI",async fs=>{
 function paintedSources(t){ /* a painted 3MF as a colored source */
   const fc=(t.pr&&t.pr.ps&&t.pr.ps.filament_colour)||["#808080"];
   return t.parts.map(p=>{const n=p.m.f.length/3,rgb=new Float32Array(n*3);
-    for(let i=0;i<n;i++){const s=p.paint?C.unpaint(p.paint[i]):1,c=C.hex2rgb(fc[Math.max(0,Math.min(fc.length-1,(s||1)-1))]);rgb.set(c,i*3);}
+    for(let i=0;i<n;i++){const s=p.paint?C.unpaintMajor(p.paint[i]):1,c=C.hex2rgb(fc[Math.max(0,Math.min(fc.length-1,(s||1)-1))]);rgb.set(c,i*3);}
     return {m:{v:C.xf(p.M,p.m.v),f:p.m.f},faceRGB:rgb,factor:[1,1,1,1]};});
 }
 function chips(){
@@ -135,15 +135,16 @@ function setupTarget(){
   if(painted){ /* reopen: one region per filament already used */
     const fc=(t.pr.ps&&t.pr.ps.filament_colour)||[];
     const state=new Int32Array(S.nFaces);
-    t.parts.forEach((p,pi)=>{for(let i=0;i<p.m.f.length/3;i++)state[S.offs[pi]+i]=p.paint?C.unpaint(p.paint[i])||1:0;});
+    t.parts.forEach((p,pi)=>{for(let i=0;i<p.m.f.length/3;i++)state[S.offs[pi]+i]=p.paint?C.unpaintMajor(p.paint[i])||1:0;});
+    S.reopen={state0:Int32Array.from(state)}; /* what each face held when the file was opened */
     const used=[...new Set(state)].filter(s=>s>0).sort((a,b)=>a-b), map=new Map([[0,-1]]);
     S.regions=used.map((s,ri)=>{map.set(s,ri);const hex=(fc[s-1]||"#808080").slice(0,7).toUpperCase();
       const i=C.PAL.findIndex(f=>f.hex===hex);const fil=i>=0?i:addPal({vendor:"",type:"",color:"Filament "+s+" "+hex,hex,fid:"",owned:false});
       return {id:ri,rgb:C.hex2rgb(hex),fil,area:0,dE:0,patch:false};});
     S.label=Int32Array.from(state,s=>map.get(s));
-    sumAreas(); log(`Reopened ${t.name} — ${S.regions.length} filaments already painted. Edit below, or add art and Color it to start over.`);
+    sumAreas(); log(`Reopened ${t.name} — ${S.regions.length} filaments already painted. Tick the pieces to tidy and Save: their color edges are redrawn smooth and set on the raised rims; unticked pieces, eyes and pupils go back exactly as painted. Or add art and Color it to start over.`);
     q("spcSave").disabled=false;
-  } else {S.regions=[];S.label=null;q("spcSave").disabled=true;log(t.parts.length>1?`${t.parts.length} pieces loaded. If these are parted out, add the whole figure in box 2.`:"");}
+  } else {S.reopen=null;S.regions=[];S.label=null;q("spcSave").disabled=true;log(t.parts.length>1?`${t.parts.length} pieces loaded. If these are parted out, add the whole figure in box 2.`:"");}
   showViewer(); chips(); renderPieces(); renderRegions(); ready();
   q("spcState").textContent=`${S.nFaces.toLocaleString()} triangles`;
 }
@@ -230,6 +231,7 @@ async function ckLoad(id){const t0=performance.now();const db=await ckDB();const
   for(const k of Object.keys(rec.win||{}))if(window[k]===undefined)window[k]=ckMerge(undefined,rec.win[k],memo);
   console.log('PS checkpoint '+id+' loaded in '+Math.round(performance.now()-t0)+' ms');return {locals:ckMerge({},rec.locals,memo)};}
 async function run(){S.patterned=false;
+  S.reopen=null; /* coloring from art: no longer a tidy of the opened file */
   q("spcGo").disabled=true;q("spcSave").disabled=true;saveSet();S.keep=null;S.keepHard=null;S.skinReg=-1;S.pipeRegs=null;S.stripes=null;S.below=null;S.belowP=null;S.lineF=null;S.shoulderF=null;S.strokes=null;
   const _res=window._spcResume||'';
   if(!_res){
@@ -4717,7 +4719,9 @@ q("spcSave").onclick=async()=>{
     S.parts.forEach((p,pi)=>{const n=p.m.f.length/3,o=S.offs[pi];
       let any=false,miss=0;for(let i=0;i<n;i++){if(S.label[o+i]>=0)any=true;else miss++;}if(!any)return;
       if(miss){fillUnlabeled([pi]);const cnt=new Map();for(let i=0;i<n;i++){const L=S.label[o+i];if(L>=0)cnt.set(L,(cnt.get(L)||0)+1);}let top=0,tv=-1;for(const [L,v] of cnt)if(v>tv){tv=v;top=L;}for(let i=0;i<n;i++)if(S.label[o+i]<0)S.label[o+i]=top;}
-      const st=new Uint8Array(n);for(let i=0;i<n;i++)st[i]=slot.get(S.regions[S.label[o+i]].fil);list.push(p);states.push(st);});
+      const st=new Uint8Array(n);for(let i=0;i<n;i++)st[i]=slot.get(S.regions[S.label[o+i]].fil);list.push(p);states.push(st);
+      /* tidy mode: the piece carries what it held when the file was opened */
+      if(S.reopen&&p.paint){const st0=new Uint8Array(n);for(let i=0;i<n;i++)st0[i]=S.reopen.state0[o+i];p._orig={codes:p.paint,st0,asIs:!S.on.has(pi)};}else p._orig=null;});
     if(!list.length)throw new Error("Nothing colored to save yet.");
     /* supports print in one filament: the one picked, else the figure's main color */
     {const pick=q("spcSupFil")?+q("spcSupFil").value:-1;globalThis._spcSupportSlot=(pick>=0&&slot.has(pick))?slot.get(pick):(order.length?slot.get(order[0]):0);}

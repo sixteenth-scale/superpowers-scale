@@ -8912,6 +8912,14 @@ async function read3MF(buf,name){
 
 /* paint codes: Bambu/Prusa TriangleSelector, unsplit triangle */
 const PAINT=s=>s<=0?"":s===1?"4":s===2?"8":(s-3).toString(16).toUpperCase()+"C";
+/* the paint of a face whose code may be a tree of sub-triangles: the paint that covers most of the face */
+function unpaintMajor(code){
+  if(!code)return 0; if(code.length<=2&&(code==="4"||code==="8"||/^[0-9A-F]C$/.test(code)))return unpaint(code);
+  const n=code.length*4,bit=i=>{const c=parseInt(code[code.length-1-(i>>2)],16);return (c>>(i&3))&1;};let pos=0;const rd=k=>{let v=0;for(let b=0;b<k;b++){if(pos>=n)return v;v|=bit(pos++)<<b;}return v;};
+  const acc=new Map();let guard=0;
+  const walk=w=>{if(++guard>200000||pos>=n)return;const sp=rd(2);if(sp===0){let st=rd(2);if(st===3)st=3+rd(4);acc.set(st,(acc.get(st)||0)+w);return;}rd(2);const k=sp+1;const kids=[];for(let i=0;i<k;i++)walk(w/k);};
+  try{walk(1);}catch(e){return unpaint(code);}
+  let b=0,bv=-1;for(const [st,w] of acc)if(w>bv){bv=w;b=st;}return bv<0?unpaint(code):b;}
 function unpaint(code){
   if(!code)return 0; if(code==="4")return 1; if(code==="8")return 2;
   if(/^[0-9A-F]C$/.test(code))return parseInt(code[0],16)+3;
@@ -9333,6 +9341,9 @@ function minimalSettings(fils){
    their children last-to-first; leaves add 2 bits state (or 0b11 + 4 bits state-3). Bits are read 4 at a time
    (first bit lowest) into hex digits, written last digit first. */
 function paintStrings(p,states,M){const _t0=performance.now();let _pa=0;
+  /* TIDY (a file painted by hand, reopened): a piece that is not ticked, or whose paints were not changed here, goes back exactly as it came */
+  const OR=p._orig||null;
+  if(OR&&OR.asIs){let same=true;for(let t=0;t<states.length;t++)if(states[t]!==OR.st0[t]){same=false;break;}if(same){paintStrings.last={fine:0,total:states.length,asIs:true};return OR.codes.slice();}}
   const base=p.m0||p.m, lv=p.m0?(p.lv||0):0, W=p.m, wv=M?xf(M,W.v):W.v, bv=M?xf(M,base.v):base.v;
   const nW=W.f.length/3, V=W.v.length/3;
   /* weld corners that sit at the same point, so neighbours are found even in a mesh saved one triangle at a time */
@@ -9398,7 +9409,7 @@ function paintStrings(p,states,M){const _t0=performance.now();let _pa=0;
     const kids=kidsPrusa(tri).map(k=>refinePlane(k,depth+1));
     if(kids.every(k=>k.leaf!==undefined&&k.leaf===kids[0].leaf))return {leaf:kids[0].leaf};return {kids};}
   /* straight paint lines (see straightLines): the side of each smoothed border decides the paint */
-  const SL=straightLines(wv,W.f,states,{sigma:+(globalThis._spcLineSigma||1.0),snap:/(torso|chest|body)/i.test(p.name||""),snapR:0.7,snapW:0.7,snapOnly:globalThis._spcSnapStates||null}); /* (crease snapping on the torso's emblem; limbs' stripes are drawn on their cords already) */
+  const SL=straightLines(wv,W.f,states,{sigma:+(globalThis._spcLineSigma||1.0),snap:/(torso|chest|body)/i.test(p.name||""),snapR:0.7,snapW:0.7,snapOnly:globalThis._spcSnapStates||null,freezeSmall:OR&&/head/i.test(p.name||"")?+(globalThis._spcFreezeSmall||8):0});paintStrings.lines=(paintStrings.lines||[]).concat([[p.name,SL.chains,SL.rim,+SL.rimMove.toFixed(2),SL.frozen]]); /* (crease snapping on the torso's emblem; limbs' stripes are drawn on their cords already) */
   /* faces nobody sees once the figure is together (a peg, a socket, a cut face) are not drawn fine: a color line there is
      refined to a twentieth of a millimetre for nothing, and on a flat cut face that is minutes of work and megabytes of file */
   const HID=(()=>{try{const h=globalThis._spcHidOf?globalThis._spcHidOf(p):null;return h&&h.length===states.length?h:null;}catch(e){return null;}})();
@@ -9463,15 +9474,17 @@ function paintStrings(p,states,M){const _t0=performance.now();let _pa=0;
   function bits(nd,out){
     if(nd.leaf!==undefined){out.push(0,0);const n=nd.leaf;if(n<3){out.push(n&1,(n>>1)&1);}else{out.push(1,1);const m=n-3;for(let b=0;b<4;b++)out.push((m>>b)&1);}return;}
     out.push(1,1,0,0);for(let i=3;i>=0;i--)bits(nd.kids[i],out);}
-  const nB=base.f.length/3,res=new Array(nB);let fine=0;
+  const nB=base.f.length/3,res=new Array(nB);let fine=0,kept=0;
   const BP=i=>[bv[i*3],bv[i*3+1],bv[i*3+2]];
   for(let t=0;t<nB;t++){const tri=[BP(base.f[t*3]),BP(base.f[t*3+1]),BP(base.f[t*3+2])];
+    /* tidy: a face no redrawn line comes near, its paint unchanged, keeps its own code (fine detail painted by hand stays) */
+    if(OR&&lv===0&&!SL.inBand[t]&&states[t]===OR.st0[t]&&OR.codes[t]){res[t]=OR.codes[t];kept++;continue;}
     const nd=node(tri,tri,0,t,0);
     if(nd.leaf!==undefined){res[t]=PAINT(nd.leaf);continue;}
     fine++;const b=[];bits(nd,b);while(b.length%4)b.push(0);let str="";
     for(let i=0;i<b.length;i+=4){const v=b[i]|(b[i+1]<<1)|(b[i+2]<<2)|(b[i+3]<<3);str=v.toString(16).toUpperCase()+str;}
     res[t]=str;}
-  paintStrings.last={fine,total:nB};
+  paintStrings.last={fine,total:nB,kept};
   return res;
 }
 /* ---------- straight paint lines ----------
@@ -9487,12 +9500,14 @@ function straightLines(v,f,lab,opt){opt=opt||{};const SIG=opt.sigma||1.0,BAND=op
     for(let i=0;i<f.length;i++)WF[i]=canon[f[i]];}
   const P=i=>[v[i*3],v[i*3+1],v[i*3+2]];
   /* directed border edges, paint a on the left */
-  const em=new Map(),dir=[],dirF=[];
+  const em=new Map(),dir=[],dirF=[],dirG=[];const uf=opt.freezeSmall?Int32Array.from({length:nF},(_,i)=>i):null,find=x=>{while(uf[x]!==x){uf[x]=uf[uf[x]];x=uf[x];}return x;};
   for(let t=0;t<nF;t++)for(let k=0;k<3;k++){const u=WF[t*3+k],w=WF[t*3+(k+1)%3];if(u===w)continue;const key=u<w?u*V+w:w*V+u;const o=em.get(key);
-    if(o===undefined){em.set(key,t);continue;}if(o<0)continue;em.set(key,-1);const la=lab[t],lb=lab[o];if(la===lb||la<0||lb<0)continue;
+    if(o===undefined){em.set(key,t);continue;}if(o<0)continue;em.set(key,-1);const la=lab[t],lb=lab[o];if(la===lb&&uf){const ra=find(t),rb=find(o);if(ra!==rb)uf[ra]=rb;}if(la===lb||la<0||lb<0)continue;
     /* in face t the edge runs u->w with t on its left */
     /* the a-side face, for the way into it (normals can't be trusted: a mesh may be wound both ways) */
-    if(la<lb)dir.push(u,w,la,lb),dirF.push(t);else dir.push(w,u,lb,la),dirF.push(o);}
+    if(la<lb)dir.push(u,w,la,lb),dirF.push(t),dirG.push(o);else dir.push(w,u,lb,la),dirF.push(o),dirG.push(t);}
+  /* (tidy) the area of each patch of one paint, so the borders of a small patch (an eye, a pupil) can be left alone */
+  let patchA=null;if(uf){patchA=new Float64Array(nF);for(let t=0;t<nF;t++){const a=P(WF[t*3]),b=P(WF[t*3+1]),c=P(WF[t*3+2]),ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],wx=c[0]-a[0],wy=c[1]-a[1],wz=c[2]-a[2];patchA[find(t)]+=0.5*Math.hypot(uy*wz-uz*wy,uz*wx-ux*wz,ux*wy-uy*wx);}}
   const nE=dir.length/4,deg=new Map();for(let e=0;e<nE;e++){for(const x of [dir[e*4],dir[e*4+1]])deg.set(x,(deg.get(x)||0)+1);}
   /* chains, followed without regard to which way each face is wound */
   const inc=new Map();for(let e=0;e<nE;e++)for(const x of [dir[e*4],dir[e*4+1]]){if(!inc.has(x))inc.set(x,[]);inc.get(x).push(e);}
@@ -9514,10 +9529,83 @@ function straightLines(v,f,lab,opt){opt=opt||{};const SIG=opt.sigma||1.0,BAND=op
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){const g=vg.get(((cx+i+8192)*16384+(cy+j+8192))*16384+(cz+k+8192));if(!g)continue;
       for(const vi of g){const d=Math.hypot(v[vi*3]-q[0],v[vi*3+1]-q[1],v[vi*3+2]-q[2]);if(d>R)continue;const w=crease[vi]*(1-d/R);sw+=w;x+=v[vi*3]*w;y+=v[vi*3+1]*w;z+=v[vi*3+2]*w;}}
     return sw>0?[x/sw,y/sw,z/sw]:null;};
+  /* ---- the rim rule (from the owner's own clean-up of a raised shape, Dec 2026) ----
+     A raised shape (a boomerang on a tunic, an emblem) is painted on its top face only: the color line sits on the rim,
+     0.10 mm inside the outline groove, and the groove itself stays the background color. Measured on his hand-cleaned shape:
+     7.6 mm2 of paint against 8.9 with the line in the groove and 13.0 with the line pushed out onto the flat. A color is never
+     pushed outward past its groove. A tall part (a strap, a belt: standing more than 0.2 mm proud at the scale of millimetres)
+     keeps its line at the foot of its wall instead, because 0.10 mm up its side would put background color on the part. */
+  const RIMON=opt.rim!==false&&!globalThis._spcNoRim,RIMD=+(opt.rimInset!=null?opt.rimInset:(globalThis._spcRimInset!=null?globalThis._spcRimInset:0.10)),GTH=+(opt.grooveDepth||0.012),GR=+(opt.grooveR||0.6),TALL=+(opt.tall||0.2);
+  let rel=null,relBig=null,gg=null,ag=null,vLab=null,rimChains=0,rimMove=0;
+  if(RIMON&&V>0){
+    const nbS=new Uint32Array(V+1);const prs=[];{const seenE=new Set();for(let t=0;t<nF;t++)for(let k=0;k<3;k++){const u=WF[t*3+k],w=WF[t*3+(k+1)%3];if(u===w)continue;const key=u<w?u*V+w:w*V+u;if(seenE.has(key))continue;seenE.add(key);prs.push(u,w);}}
+    for(let i=0;i<prs.length;i++)nbS[prs[i]+1]++;for(let i=0;i<V;i++)nbS[i+1]+=nbS[i];const nbL=new Uint32Array(prs.length),fill=nbS.slice(0,V);
+    for(let i=0;i<prs.length;i+=2){nbL[fill[prs[i]]++]=prs[i+1];nbL[fill[prs[i+1]]++]=prs[i];}
+    const vn=new Float32Array(V*3);for(let t=0;t<nF;t++){const a3=P(WF[t*3]),b3=P(WF[t*3+1]),c3=P(WF[t*3+2]);const ux=b3[0]-a3[0],uy=b3[1]-a3[1],uz=b3[2]-a3[2],wx=c3[0]-a3[0],wy=c3[1]-a3[1],wz=c3[2]-a3[2];const nx=uy*wz-uz*wy,ny=uz*wx-ux*wz,nz=ux*wy-uy*wx;
+      for(let k=0;k<3;k++){const i=WF[t*3+k]*3;vn[i]+=nx;vn[i+1]+=ny;vn[i+2]+=nz;}}
+    for(let i=0;i<V;i++){const l=Math.hypot(vn[i*3],vn[i*3+1],vn[i*3+2])||1;vn[i*3]/=l;vn[i*3+1]/=l;vn[i*3+2]/=l;}
+    let sm=Float32Array.from(v),tmp=new Float32Array(v.length);rel=new Float32Array(V);relBig=new Float32Array(V);
+    const dot=(i,arr,out)=>{out[i]=(v[i*3]-arr[i*3])*vn[i*3]+(v[i*3+1]-arr[i*3+1])*vn[i*3+1]+(v[i*3+2]-arr[i*3+2])*vn[i*3+2];};
+    for(let it=1;it<=80;it++){for(let i=0;i<V;i++){const a0=nbS[i],a1=nbS[i+1];if(a1===a0){tmp[i*3]=sm[i*3];tmp[i*3+1]=sm[i*3+1];tmp[i*3+2]=sm[i*3+2];continue;}let x=0,y=0,z=0;for(let j=a0;j<a1;j++){const q=nbL[j]*3;x+=sm[q];y+=sm[q+1];z+=sm[q+2];}const n=a1-a0;tmp[i*3]=x/n;tmp[i*3+1]=y/n;tmp[i*3+2]=z/n;}
+      const sw=sm;sm=tmp;tmp=sw;if(it===12)for(let i=0;i<V;i++)dot(i,sm,rel);}
+    for(let i=0;i<V;i++)dot(i,sm,relBig);
+    const gk3=(x,y,z,c)=>((Math.floor(x/c)+8192)*16384+(Math.floor(y/c)+8192))*16384+(Math.floor(z/c)+8192);
+    vLab=new Int32Array(V).fill(-1);for(let t=0;t<nF;t++)for(let k=0;k<3;k++)vLab[WF[t*3+k]]=lab[t];
+    gg=new Map();ag=new Map();for(let i=0;i<V;i++){if(nbS[i+1]===nbS[i])continue;const ka=gk3(v[i*3],v[i*3+1],v[i*3+2],0.5);let g=ag.get(ka);if(!g){g=[];ag.set(ka,g);}g.push(i);
+      if(rel[i]<-GTH){const kg=gk3(v[i*3],v[i*3+1],v[i*3+2],0.6);let h=gg.get(kg);if(!h){h=[];gg.set(kg,h);}h.push(i);}}
+  }
+  const cellsOf=(map,q,c,fn)=>{const cx=Math.floor(q[0]/c),cy=Math.floor(q[1]/c),cz=Math.floor(q[2]/c);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){const g=map.get(((cx+i+8192)*16384+(cy+j+8192))*16384+(cz+k+8192));if(g)for(const vi of g)fn(vi);}};
+  const grooveNear=q=>{let sw=0,x=0,y=0,z=0;cellsOf(gg,q,0.6,vi=>{const d=Math.hypot(v[vi*3]-q[0],v[vi*3+1]-q[1],v[vi*3+2]-q[2]);if(d>GR)return;const u=1-d/GR,w=-rel[vi]*u*u;sw+=w;x+=v[vi*3]*w;y+=v[vi*3+1]*w;z+=v[vi*3+2]*w;});return sw>0?[x/sw,y/sw,z/sw]:null;};
+  const vertNear=q=>{let b=-1,bd=0.5;cellsOf(ag,q,0.5,vi=>{const d=Math.hypot(v[vi*3]-q[0],v[vi*3+1]-q[1],v[vi*3+2]-q[2]);if(d<bd){bd=d;b=vi;}});return b;};
+  /* the surface normal at each point of a chain, turned so that (normal x direction of travel) points into the a side */
+  const leftN=ch=>{const n=ch.pts.length,N=ch.pts.map(()=>[0,0,0]);for(let i=1;i<n;i++){const e=ch.es[i-1],u=ch.pts[i-1],w=ch.pts[i],t=dirF[e];let x=-1;for(let k=0;k<3;k++){const z=WF[t*3+k];if(z!==u&&z!==w)x=z;}if(x<0)continue;
+      const pu=P(u),pw=P(w),px=P(x),ed=[pw[0]-pu[0],pw[1]-pu[1],pw[2]-pu[2]],lf=[px[0]-(pu[0]+pw[0])/2,px[1]-(pu[1]+pw[1])/2,px[2]-(pu[2]+pw[2])/2];
+      const c=[ed[1]*lf[2]-ed[2]*lf[1],ed[2]*lf[0]-ed[0]*lf[2],ed[0]*lf[1]-ed[1]*lf[0]],cl=Math.hypot(...c)||1;for(const j of [i-1,i])for(let k=0;k<3;k++)N[j][k]+=c[k]/cl;}
+    let M=N;for(let it=0;it<3;it++)M=M.map((q,i)=>{const a=M[Math.max(0,i-1)],b=M[Math.min(n-1,i+1)];return [(a[0]+2*q[0]+b[0])/4,(a[1]+2*q[1]+b[1])/4,(a[2]+2*q[2]+b[2])/4];});
+    return M.map(d=>{const l=Math.hypot(...d)||1;return [d[0]/l,d[1]/l,d[2]/l];});};
+  /* RIM RULE. X is a chain's finished smooth line. Where an outline groove runs beside it and the raised side is a low
+     emblem, the line is eased to RIMD inside the groove, on the raised face, so the groove keeps the background color.
+     Left alone: a tall part (strap, belt), a narrow tip, a tight bend, a stretch with no groove, an open end. */
+  const rimEase=(ch,X0,closed)=>{const n0=X0.length;if(!RIMON||!gg||n0<7)return X0;
+    /* the rule works on the line re-stepped every 0.1 mm (the smoothing leaves points bunched or doubled), then each of the line's own points takes the move at its place along the line */
+    const acc=[0];for(let i=1;i<n0;i++)acc.push(acc[i-1]+Math.hypot(X0[i][0]-X0[i-1][0],X0[i][1]-X0[i-1][1],X0[i][2]-X0[i-1][2]));const Lt=acc[n0-1];if(!(Lt>1.2))return X0;
+    const m=Math.max(8,Math.round(Lt/0.1)),h=Lt/m,NL0=leftN(ch),U=[],NLu=[];let j=0;for(let k=0;k<=m;k++){const sA=k*h;while(j<n0-2&&acc[j+1]<sA)j++;const f=Math.max(0,Math.min(1,(sA-acc[j])/((acc[j+1]-acc[j])||1)));U.push([0,1,2].map(c=>X0[j][c]+f*(X0[j+1][c]-X0[j][c])));NLu.push(NL0[f<0.5?j:j+1]);}
+    if(closed){U[m]=U[0].slice();NLu[m]=NLu[0];}
+    const DV=rimCore(U,NLu,closed,ch);if(!DV)return X0;
+    const out=X0.map((q,i)=>{const x=acc[i]/h,k=Math.min(m-1,Math.floor(x)),f=x-k,a=DV[k],b=DV[k+1];return [q[0]+a[0]+f*(b[0]-a[0]),q[1]+a[1]+f*(b[1]-a[1]),q[2]+a[2]+f*(b[2]-a[2])];});
+    if(closed)out[n0-1]=out[0].slice();return out;};
+  const rimCore=(X,NL,closed,ch)=>{const n=X.length;if(n<7)return null;const G=X.map(grooveNear);let hit=0;for(const g of G)if(g)hit++;if(hit<0.5*n)return null;
+    const nb=i=>closed?[(i-1+n-1)%(n-1),(i+1)%(n-1)]:[Math.max(0,i-1),Math.min(n-1,i+1)];
+    const far=(i,k)=>closed?((i+k)%(n-1)+(n-1))%(n-1):Math.max(0,Math.min(n-1,i+k));
+    const Tn=X.map((q,i)=>{const a=far(i,-3),b=far(i,3),t=[X[b][0]-X[a][0],X[b][1]-X[a][1],X[b][2]-X[a][2]],l=Math.hypot(...t)||1;return [t[0]/l,t[1]/l,t[2]/l];});
+    const D=X.map((q,i)=>{const N=NL[i],t=Tn[i],d=[N[1]*t[2]-N[2]*t[1],N[2]*t[0]-N[0]*t[2],N[0]*t[1]-N[1]*t[0]],l=Math.hypot(...d)||1;return [d[0]/l,d[1]/l,d[2]/l];});
+    let ra=0,rb=0,na=0,nb2=0;for(let i=0;i<n;i++){const va=vertNear([X[i][0]+0.35*D[i][0],X[i][1]+0.35*D[i][1],X[i][2]+0.35*D[i][2]]),vb=vertNear([X[i][0]-0.35*D[i][0],X[i][1]-0.35*D[i][1],X[i][2]-0.35*D[i][2]]);if(va>=0){ra+=rel[va];na++;}if(vb>=0){rb+=rel[vb];nb2++;}}
+    ra/=na||1;rb/=nb2||1;if(Math.abs(ra-rb)<0.004)return null;const sgn=ra>rb?1:-1,RL=sgn>0?ch.a:ch.b;
+    const tall=G.map((g,i)=>{if(!g)return false;const vi=vertNear([g[0]+sgn*0.5*D[i][0],g[1]+sgn*0.5*D[i][1],g[2]+sgn*0.5*D[i][2]]);return vi>=0&&relBig[vi]>TALL;});
+    let nt=0;for(const x of tall)if(x)nt++;if(nt>0.5*n)return null;
+    const acc=[0];for(let i=1;i<n;i++)acc.push(acc[i-1]+Math.hypot(X[i][0]-X[i-1][0],X[i][1]-X[i-1][1],X[i][2]-X[i-1][2]));const Lt=acc[n-1]||1,C=0.4,hg=new Map(),hk=(x,y,z)=>((x+8192)*16384+(y+8192))*16384+(z+8192);
+    X.forEach((q,i)=>{const k=hk(Math.floor(q[0]/C),Math.floor(q[1]/C),Math.floor(q[2]/C));let g=hg.get(k);if(!g){g=[];hg.set(k,g);}g.push(i);});
+    /* a tip: the line comes back within 0.4 mm of itself */
+    const tip=X.map((q,i)=>{const cx=Math.floor(q[0]/C),cy=Math.floor(q[1]/C),cz=Math.floor(q[2]/C);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const g=hg.get(hk(cx+a,cy+b,cz+c));if(!g)continue;
+        for(const j of g){let da=Math.abs(acc[j]-acc[i]);if(closed)da=Math.min(da,Lt-da);if(da>1.2&&Math.hypot(X[j][0]-q[0],X[j][1]-q[1],X[j][2]-q[2])<C)return true;}}return false;});
+    /* a tight bend: the line turns more than 60 degrees within 0.6 mm either way */
+    const bend=X.map((q,i)=>{let j=i,k=i;while(j>0&&acc[i]-acc[j]<0.6)j--;while(k<n-1&&acc[k]-acc[i]<0.6)k++;return Tn[j][0]*Tn[k][0]+Tn[j][1]*Tn[k][1]+Tn[j][2]*Tn[k][2]<0.5;});
+    /* only a narrow raised shape (an emblem up to WMAX across): walking in from the line over the surface, its paint must end within WMAX. A broad raised mass (hair, a glove, a boot top) keeps its line in the crease */
+    const WMAX=+(opt.rimWidth||3.5),narrow=X.map((q,i)=>{if(!G[i])return false;let c=[q[0]+sgn*0.3*D[i][0],q[1]+sgn*0.3*D[i][1],q[2]+sgn*0.3*D[i][2]],seen=false;for(let sA=0.3;sA<=WMAX;sA+=0.3){const vi=vertNear(c);if(vi<0)return seen;const L=vLab[vi];if(L===RL)seen=true;else if(seen)return true;c=[v[vi*3]+sgn*0.3*D[i][0],v[vi*3+1]+sgn*0.3*D[i][1],v[vi*3+2]+sgn*0.3*D[i][2]];}return false;});
+    {let nn=0,ng=0;for(let i=0;i<n;i++)if(G[i]){ng++;if(narrow[i])nn++;}if(nn<0.5*ng)return null;}
+    const CAP=0.45,dv=X.map((q,i)=>{if(!G[i]||tall[i]||tip[i]||bend[i]||!narrow[i]||(!closed&&(i<3||i>n-4)))return null;const d=[G[i][0]+sgn*RIMD*D[i][0]-q[0],G[i][1]+sgn*RIMD*D[i][1]-q[1],G[i][2]+sgn*RIMD*D[i][2]-q[2]];
+      /* only the part of the move that is square to the line */
+      const al=d[0]*Tn[i][0]+d[1]*Tn[i][1]+d[2]*Tn[i][2];d[0]-=al*Tn[i][0];d[1]-=al*Tn[i][1];d[2]-=al*Tn[i][2];return Math.hypot(d[0],d[1],d[2])>CAP?null:d;});
+    let w=dv.map(d=>d?1:0);for(let it=0;it<8;it++){const w2=w.slice();for(let i=0;i<n;i++){const [a,b]=nb(i);w2[i]=Math.min(w[i],(w[a]+2*w[i]+w[b])/4);}w=w2;}
+    let D3=dv.map(d=>d?d.slice():[0,0,0]);for(let it=0;it<3;it++){const D2=D3.map(d=>d.slice());for(let i=0;i<n;i++){if(!dv[i])continue;const [a,b]=nb(i),ua=dv[a]?D3[a]:D3[i],ub=dv[b]?D3[b]:D3[i];for(let c=0;c<3;c++)D2[i][c]=(ua[c]+2*D3[i][c]+ub[c])/4;}D3=D2;}
+    let moved=false;const DV=X.map((q,i)=>{if(w[i]<=0)return [0,0,0];const mm=w[i]*Math.hypot(D3[i][0],D3[i][1],D3[i][2]);if(mm>rimMove)rimMove=mm;moved=true;return [w[i]*D3[i][0],w[i]*D3[i][1],w[i]*D3[i][2]];});
+    if(!moved)return null;if(closed)DV[n-1]=DV[0];rimChains++;return DV;};
   /* smooth each chain */
-  const segs=[],segChain=[],segLeft=[];let sumLen=0,snapped=0;
+  const segs=[],segChain=[],segLeft=[],segMv=[];let sumLen=0,snapped=0,frozen=0;
   for(const ch of chains){const n=ch.pts.length;if(n<2)continue;const closed=ch.pts[0]===ch.pts[n-1]&&n>3;
     let X=ch.pts.map(P);let L=0;for(let i=1;i<n;i++)L+=Math.hypot(X[i][0]-X[i-1][0],X[i][1]-X[i-1][1],X[i][2]-X[i-1][2]);sumLen+=L;
+    /* tidying a file painted by hand: the borders of a small patch (an eye white, a pupil; under freezeSmall mm2) are left exactly as painted. No line is drawn for them */
+    if(patchA&&Math.min(patchA[find(dirF[ch.es[0]])],patchA[find(dirG[ch.es[0]])])<opt.freezeSmall){frozen++;continue;}
     const h=L/Math.max(1,n-1)||0.4,sg=Math.min(SIG,L/(closed?14:6)),K=Math.max(0,Math.min(200,Math.round((sg/h)**2*2)));
     for(let it=0;it<K;it++)for(const lam of [0.5,-0.53]){const Y=X.map(q=>q.slice());
       for(let i=0;i<n;i++){let ip,in_;if(closed){if(i===n-1)continue;ip=i===0?n-2:i-1;in_=i+1;}else{if(i===0||i===n-1)continue;ip=i-1;in_=i+1;}
@@ -9540,6 +9628,9 @@ function straightLines(v,f,lab,opt){opt=opt||{};const SIG=opt.sigma||1.0,BAND=op
           for(let i=0;i<n;i++){let ip,in_;if(closed){if(i===n-1)continue;ip=i===0?n-2:i-1;in_=i+1;}else{if(i===0||i===n-1)continue;ip=i-1;in_=i+1;}
             for(let c=0;c<3;c++)Y[i][c]=X[i][c]+lam*((X[ip][c]+X[in_][c])/2-X[i][c]);}
           if(closed)Y[n-1]=Y[0].slice();X=Y;}snapped++;}}
+    const X0=X;X=rimEase(ch,X,closed); /* how far the rim rule moved each point: the repaint band is widened by that much there */
+    /* points bunched within a hundredth of a millimetre become one point: jitter that small makes the line run backward for a step, and the side of the line can't be told there */
+    {X=X.map(q=>q);for(let i=1;i<n;i++)if(Math.hypot(X[i][0]-X[i-1][0],X[i][1]-X[i-1][1],X[i][2]-X[i-1][2])<0.01)X[i]=X[i-1];if(closed)X[n-1]=X[0];}
     const c0=segs.length/8;for(let i=1;i<n;i++){segs.push(X[i-1][0],X[i-1][1],X[i-1][2],X[i][0],X[i][1],X[i][2],ch.a,ch.b);segChain.push(c0,c0+n-2,closed?1:0);
       /* the way into the a side: from the original edge toward the a-face's third corner */
       /* stored as the surface normal that puts the a side on the left of the curve as it runs (the mesh's own
@@ -9550,6 +9641,17 @@ function straightLines(v,f,lab,opt){opt=opt||{};const SIG=opt.sigma||1.0,BAND=op
       /* even the normals out along the curve */
       for(let it=0;it<3;it++){const c1=segs.length/8;const tmp=segLeft.slice(c0*3,c1*3);for(let i=c0+1;i<c1-1;i++)for(let k=0;k<3;k++)segLeft[i*3+k]=(tmp[(i-1-c0)*3+k]+2*tmp[(i-c0)*3+k]+tmp[(i+1-c0)*3+k])/4;}}
   const NS=segs.length/8,cell=1.0,grid=new Map(),gk=(x,y,z)=>((x+4096)*8192+(y+4096))*8192+(z+4096);
+  /* hairpins: where a line doubles back on itself (the tip of a thin shape), the side of a point beyond the tip can't be told from the line. Segments within 0.15 mm of such a turn are marked */
+  const hpSeg=new Uint8Array(NS);{let c=0;while(c<NS){const c0=segChain[c*3],c1=segChain[c*3+1],cl=segChain[c*3+2],m=c1-c0+1;if(m>=4){const X=[];for(let i=c0;i<=c1;i++)X.push([segs[i*8],segs[i*8+1],segs[i*8+2]]);X.push([segs[c1*8+3],segs[c1*8+4],segs[c1*8+5]]);
+      const acc=[0];for(let i=1;i<=m;i++)acc.push(acc[i-1]+Math.hypot(X[i][0]-X[i-1][0],X[i][1]-X[i-1][1],X[i][2]-X[i-1][2]));const Lt=acc[m];
+      if(Lt>1.0)for(let k=cl?0:1;k<m;k++){let hp=false;
+        for(const B of [0.02,0.06,0.3]){ /* the points B back and B on along the line, at three scales (a spike a few hundredths long doubles back too) */
+          let kb=k,db=0,kf=k,df=0;while(db<B){let j=kb-1;if(j<0){if(!cl)break;j=m-1;}db+=Math.hypot(X[kb][0]-X[j][0],X[kb][1]-X[j][1],X[kb][2]-X[j][2]);kb=j;if(kb===k)break;}
+          while(df<B){let j=kf+1;if(j>m){if(!cl)break;j=1;}df+=Math.hypot(X[kf][0]-X[j][0],X[kf][1]-X[j][1],X[kf][2]-X[j][2]);kf=j;if(kf===k)break;}
+          if(db<B||df<B)continue;const ti=[X[k][0]-X[kb][0],X[k][1]-X[kb][1],X[k][2]-X[kb][2]],to=[X[kf][0]-X[k][0],X[kf][1]-X[k][1],X[kf][2]-X[k][2]],li=Math.hypot(...ti),lo=Math.hypot(...to);if(li<B*0.25||lo<B*0.25)continue;
+          if((ti[0]*to[0]+ti[1]*to[1]+ti[2]*to[2])/(li*lo)<-0.3){hp=true;break;}}
+        if(hp){for(let i=k;i>=0&&acc[k]-acc[i]<=0.15;i--)if(i<m)hpSeg[c0+i]=1;for(let i=k;i<m&&acc[i]-acc[k]<=0.15;i++)hpSeg[c0+i]=1;if(k>0)hpSeg[c0+k-1]=1;}}}
+    c=c1+1;}}
   for(let i=0;i<NS;i++){const o=i*8,x0=Math.floor(Math.min(segs[o],segs[o+3])/cell),x1=Math.floor(Math.max(segs[o],segs[o+3])/cell),y0=Math.floor(Math.min(segs[o+1],segs[o+4])/cell),y1=Math.floor(Math.max(segs[o+1],segs[o+4])/cell),z0=Math.floor(Math.min(segs[o+2],segs[o+5])/cell),z1=Math.floor(Math.max(segs[o+2],segs[o+5])/cell);
     for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){const k=gk(x,y,z);let g=grid.get(k);if(!g){g=[];grid.set(k,g);}g.push(i);}}
   const fn=new Float32Array(nF*3);for(let t=0;t<nF;t++){const a=P(WF[t*3]),b=P(WF[t*3+1]),c=P(WF[t*3+2]);const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];const n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...n)||1;fn[t*3]=n[0]/l;fn[t*3+1]=n[1]/l;fn[t*3+2]=n[2]/l;}
@@ -9562,17 +9664,24 @@ function straightLines(v,f,lab,opt){opt=opt||{};const SIG=opt.sigma||1.0,BAND=op
     return bi<0?null:{i:bi,p:bp,d:Math.sqrt(bd),s:bs};}
   /* tangent at the nearest point: at a joint between two segments, the average of both (so the side is right
      round a bend); past the open end of a curve, the face keeps its paint */
-  const tan=i=>{const o=i*8,x=segs[o+3]-segs[o],y=segs[o+4]-segs[o+1],z=segs[o+5]-segs[o+2],l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l];};
+  /* each segment's direction; a segment of no length takes the direction of the nearest real one on its line */
+  const segT=new Float32Array(NS*3),segOk=new Uint8Array(NS);for(let i=0;i<NS;i++){const o=i*8,x=segs[o+3]-segs[o],y=segs[o+4]-segs[o+1],z=segs[o+5]-segs[o+2],l=Math.hypot(x,y,z);if(l>1e-7){segT[i*3]=x/l;segT[i*3+1]=y/l;segT[i*3+2]=z/l;segOk[i]=1;}}
+  {let c=0;while(c<NS){const c0=segChain[c*3],c1=segChain[c*3+1];let last=-1;for(let i=c0;i<=c1;i++){if(segOk[i])last=i;else if(last>=0){segT[i*3]=segT[last*3];segT[i*3+1]=segT[last*3+1];segT[i*3+2]=segT[last*3+2];}}
+      last=-1;for(let i=c1;i>=c0;i--){if(segOk[i])last=i;else if(last>=0&&!(segT[i*3]||segT[i*3+1]||segT[i*3+2])){segT[i*3]=segT[last*3];segT[i*3+1]=segT[last*3+1];segT[i*3+2]=segT[last*3+2];}}c=c1+1;}}
+  const tan=i=>[segT[i*3],segT[i*3+1],segT[i*3+2]];
   function at(q,t){const r=near(q,t);if(!r)return lab[t];const o=r.i*8,c0=segChain[r.i*3],c1=segChain[r.i*3+1],cl=segChain[r.i*3+2],n=[fn[t*3],fn[t*3+1],fn[t*3+2]];
     let T0=tan(r.i);if(r.s<=0){let j=r.i-1;if(j<c0){if(!cl)return lab[t];j=c1;}const T1=tan(j);T0=[T0[0]+T1[0],T0[1]+T1[1],T0[2]+T1[2]];}
     else if(r.s>=1){let j=r.i+1;if(j>c1){if(!cl)return lab[t];j=c0;}const T1=tan(j);T0=[T0[0]+T1[0],T0[1]+T1[1],T0[2]+T1[2]];}
     /* side: the way into the a side, square to the curve here */
     const Nx=segLeft[r.i*3],Ny=segLeft[r.i*3+1],Nz=segLeft[r.i*3+2],tx=T0[0],ty=T0[1],tz=T0[2];const lx=Ny*tz-Nz*ty,ly=Nz*tx-Nx*tz,lz=Nx*ty-Ny*tx;
     const sd=lx*(q[0]-r.p[0])+ly*(q[1]-r.p[1])+lz*(q[2]-r.p[2]);
+    if(opt.unsure!==false&&hpSeg[r.i]&&r.d>0.15)return lab[t];
+    /* a point well away from the line whose offset is mostly up the wall or along the line, not across it: the side can't be told, so the face keeps its paint */
+    if(opt.unsure!==false&&r.d>0.25){const ll=Math.hypot(lx,ly,lz)||1;if(Math.abs(sd)/ll<0.3*r.d)return lab[t];}
     return sd>=0?segs[o+6]:segs[o+7];}
   const inBand=new Uint8Array(nF);for(let t=0;t<nF;t++){const a=P(WF[t*3]),b=P(WF[t*3+1]),c=P(WF[t*3+2]),m=[(a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3,(a[2]+b[2]+c[2])/3];
-    const e=Math.max(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),Math.hypot(b[0]-c[0],b[1]-c[1],b[2]-c[2]),Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2]));const r=near(m,t);if(r&&r.d<e+0.3)inBand[t]=1;}
-  return {at,inBand,chains:chains.length,segs:NS,len:sumLen,snapped};}
+    const e=Math.max(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),Math.hypot(b[0]-c[0],b[1]-c[1],b[2]-c[2]),Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2]));const r=near(m,t);if(r&&r.d<e+0.3+Math.min(0.5,segMv[r.i]||0))inBand[t]=1;}
+  return {at,near,inBand,chains:chains.length,segs:NS,len:sumLen,snapped,rim:rimChains,rimMove,frozen};}
 /* ---------- writing the 3MF ---------- */
 function meshXML(m,codes,keepVerts,oldXml,sp){
   const out=[];
@@ -9705,7 +9814,7 @@ const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"
 
 return {paintStrings,straightLines,inv4,faceNormals,OWNED,PRESET,loadPalette,savePalette,get PAL(){return PAL;},set PAL(v){PAL=v;},catalog,fname,
   hex2rgb,rgb2hex,lab,dE,labHex,unzip,zip,weld,areas,adjacency,subdivide,splitLong,meanEdge,stlOf,stlBytes,read3MF,readGLB,
-  PAINT,unpaint,grid,samplePts,RNG,alignSource,registerPart,colorCloud,transferColors,kmeans,cleanIslands,
+  PAINT,unpaint,unpaintMajor,grid,samplePts,RNG,alignSource,registerPart,colorCloud,transferColors,kmeans,cleanIslands,
   Viewer,meshyTexture,meshyWait,setFilaments,save3MF,xf,mul4,inv4,I4,bboxOf,rot24,icp,horn,ap};
 })();
 window.SPC=SPC;
@@ -10030,7 +10139,7 @@ hookDrop("spcDropI","spcFileI",async fs=>{
 function paintedSources(t){ /* a painted 3MF as a colored source */
   const fc=(t.pr&&t.pr.ps&&t.pr.ps.filament_colour)||["#808080"];
   return t.parts.map(p=>{const n=p.m.f.length/3,rgb=new Float32Array(n*3);
-    for(let i=0;i<n;i++){const s=p.paint?C.unpaint(p.paint[i]):1,c=C.hex2rgb(fc[Math.max(0,Math.min(fc.length-1,(s||1)-1))]);rgb.set(c,i*3);}
+    for(let i=0;i<n;i++){const s=p.paint?C.unpaintMajor(p.paint[i]):1,c=C.hex2rgb(fc[Math.max(0,Math.min(fc.length-1,(s||1)-1))]);rgb.set(c,i*3);}
     return {m:{v:C.xf(p.M,p.m.v),f:p.m.f},faceRGB:rgb,factor:[1,1,1,1]};});
 }
 function chips(){
@@ -10061,15 +10170,16 @@ function setupTarget(){
   if(painted){ /* reopen: one region per filament already used */
     const fc=(t.pr.ps&&t.pr.ps.filament_colour)||[];
     const state=new Int32Array(S.nFaces);
-    t.parts.forEach((p,pi)=>{for(let i=0;i<p.m.f.length/3;i++)state[S.offs[pi]+i]=p.paint?C.unpaint(p.paint[i])||1:0;});
+    t.parts.forEach((p,pi)=>{for(let i=0;i<p.m.f.length/3;i++)state[S.offs[pi]+i]=p.paint?C.unpaintMajor(p.paint[i])||1:0;});
+    S.reopen={state0:Int32Array.from(state)}; /* what each face held when the file was opened */
     const used=[...new Set(state)].filter(s=>s>0).sort((a,b)=>a-b), map=new Map([[0,-1]]);
     S.regions=used.map((s,ri)=>{map.set(s,ri);const hex=(fc[s-1]||"#808080").slice(0,7).toUpperCase();
       const i=C.PAL.findIndex(f=>f.hex===hex);const fil=i>=0?i:addPal({vendor:"",type:"",color:"Filament "+s+" "+hex,hex,fid:"",owned:false});
       return {id:ri,rgb:C.hex2rgb(hex),fil,area:0,dE:0,patch:false};});
     S.label=Int32Array.from(state,s=>map.get(s));
-    sumAreas(); log(`Reopened ${t.name} — ${S.regions.length} filaments already painted. Edit below, or add art and Color it to start over.`);
+    sumAreas(); log(`Reopened ${t.name} — ${S.regions.length} filaments already painted. Tick the pieces to tidy and Save: their color edges are redrawn smooth and set on the raised rims; unticked pieces, eyes and pupils go back exactly as painted. Or add art and Color it to start over.`);
     q("spcSave").disabled=false;
-  } else {S.regions=[];S.label=null;q("spcSave").disabled=true;log(t.parts.length>1?`${t.parts.length} pieces loaded. If these are parted out, add the whole figure in box 2.`:"");}
+  } else {S.reopen=null;S.regions=[];S.label=null;q("spcSave").disabled=true;log(t.parts.length>1?`${t.parts.length} pieces loaded. If these are parted out, add the whole figure in box 2.`:"");}
   showViewer(); chips(); renderPieces(); renderRegions(); ready();
   q("spcState").textContent=`${S.nFaces.toLocaleString()} triangles`;
 }
@@ -10156,6 +10266,7 @@ async function ckLoad(id){const t0=performance.now();const db=await ckDB();const
   for(const k of Object.keys(rec.win||{}))if(window[k]===undefined)window[k]=ckMerge(undefined,rec.win[k],memo);
   console.log('PS checkpoint '+id+' loaded in '+Math.round(performance.now()-t0)+' ms');return {locals:ckMerge({},rec.locals,memo)};}
 async function run(){S.patterned=false;
+  S.reopen=null; /* coloring from art: no longer a tidy of the opened file */
   q("spcGo").disabled=true;q("spcSave").disabled=true;saveSet();S.keep=null;S.keepHard=null;S.skinReg=-1;S.pipeRegs=null;S.stripes=null;S.below=null;S.belowP=null;S.lineF=null;S.shoulderF=null;S.strokes=null;
   const _res=window._spcResume||'';
   if(!_res){
@@ -14643,7 +14754,9 @@ q("spcSave").onclick=async()=>{
     S.parts.forEach((p,pi)=>{const n=p.m.f.length/3,o=S.offs[pi];
       let any=false,miss=0;for(let i=0;i<n;i++){if(S.label[o+i]>=0)any=true;else miss++;}if(!any)return;
       if(miss){fillUnlabeled([pi]);const cnt=new Map();for(let i=0;i<n;i++){const L=S.label[o+i];if(L>=0)cnt.set(L,(cnt.get(L)||0)+1);}let top=0,tv=-1;for(const [L,v] of cnt)if(v>tv){tv=v;top=L;}for(let i=0;i<n;i++)if(S.label[o+i]<0)S.label[o+i]=top;}
-      const st=new Uint8Array(n);for(let i=0;i<n;i++)st[i]=slot.get(S.regions[S.label[o+i]].fil);list.push(p);states.push(st);});
+      const st=new Uint8Array(n);for(let i=0;i<n;i++)st[i]=slot.get(S.regions[S.label[o+i]].fil);list.push(p);states.push(st);
+      /* tidy mode: the piece carries what it held when the file was opened */
+      if(S.reopen&&p.paint){const st0=new Uint8Array(n);for(let i=0;i<n;i++)st0[i]=S.reopen.state0[o+i];p._orig={codes:p.paint,st0,asIs:!S.on.has(pi)};}else p._orig=null;});
     if(!list.length)throw new Error("Nothing colored to save yet.");
     /* supports print in one filament: the one picked, else the figure's main color */
     {const pick=q("spcSupFil")?+q("spcSupFil").value:-1;globalThis._spcSupportSlot=(pick>=0&&slot.has(pick))?slot.get(pick):(order.length?slot.get(order[0]):0);}
