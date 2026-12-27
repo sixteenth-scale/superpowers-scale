@@ -9173,7 +9173,23 @@ async function registerPart(part,fig,G,tick0,cell,accept,fine){ /* find where a 
   for(const c of cand.slice(0,24)){const r=icp(P.filter((_,i)=>i%2===0),G,fig.p,c.M,25,false,3,cap*2);if(r.err<best.err&&(!accept||accept(r.M)))best=r;await tick();}
   if(!isFinite(best.err))return {M:I4(),err:Infinity};
   const r=icp(P,G,fig.p,best.M,30,false,4);
-  const out=r.err<=best.err&&(!accept||accept(r.M))?r:best;
+  let out=r.err<=best.err&&(!accept||accept(r.M))?r:best;
+  /* The part-out's own answer, tried as a candidate. A cut piece is authored in the model's frame and the
+     slicer only turns and parks it for printing, so undoing part.M puts it back where it came from -- the
+     same fact assemble.js leans on ("the pieces need no turning, only sliding"). The blind search cannot
+     find this on a vehicle: a hull of flat slabs gives the objective a shallow minimum per slab, so 24
+     rotations x 64 surface starts land in the wrong basin and report a confident sub-millimetre fit from
+     200 mm away. Where the piece was reshaped in part-out, or the whole model came from somewhere else
+     (a Meshy figure in its own frame), this candidate fits badly and loses on its error like any other.
+     It only has to beat the search by the margin below, because it is a structural prior and not a guess:
+     measured over four plate layouts, x1.15 is the smallest factor that places every piece and x1.60
+     still does, so it sits well inside a plateau rather than on an edge. */
+  if(!window._spcNoSeed&&part.M){
+    try{const sM=inv4(part.M);
+      if(sM.every(Number.isFinite)){const sr=icp(P,G,fig.p,sM,30,false,4);
+        if(isFinite(sr.err)&&sr.err<=out.err*(window._spcSeedMargin||1.15)&&(!accept||accept(sr.M)))out=sr;}}
+    catch(e){}
+  }
   /* the last word: 2000 points of the piece settled on a cloud ten times denser, so the fit is not limited by the coarse cloud's spacing */
   if(fine&&isFinite(out.err)){const s2=samplePts(part.m,part.M,2000,RNG(11)),P2=[];for(let i=0;i<2000;i++)P2.push([s2.p[i*3],s2.p[i*3+1],s2.p[i*3+2]]);
     const r2=icp(P2,fine.G,fine.p,out.M,40,false,3);if(isFinite(r2.err)&&(!accept||accept(r2.M)))return r2;}
