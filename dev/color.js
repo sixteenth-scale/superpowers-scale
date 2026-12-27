@@ -37,7 +37,17 @@ const OWNED=[
 ["11502","PLA Matte","Apple Green","#C2E189","GFA01"],["11203","PLA Matte","Terracotta","#B15533","GFA01"],
 ["13301","PLA Translucent","Orange","#F74E02","GFA17"],["13210","PLA Translucent","Red","#B50011","GFA17"],
 ["53101","TPU for AMS","Black","#000000","GFU02"],
-["13102","PLA Metal","Iron Gray Metallic","#43403D","GFA02"]
+["13102","PLA Metal","Iron Gray Metallic","#43403D","GFA02"],
+/* The ten spools photographed on 27 Dec 2026. Codes are read off each box label. Hex is Bambu's own
+   published value for the colour, except Blackboard Green, which Bambu does not publish anywhere
+   reachable from here: that one is sampled from the box label's printed swatch and is an ESTIMATE --
+   replace it with the value Bambu Studio shows against the spool if a green ever has to match.
+   Indigo Purple was already on the list (10701) and is not repeated. */
+["10203","PLA Basic","Magenta","#EC008C","GFA00"],["10204","PLA Basic","Hot Pink","#F5547C","GFA00"],
+["10600","PLA Basic","Cyan","#0086D6","GFA00"],["","PLA Basic","Turquoise","#00B1B7","GFA00"],
+["10503","PLA Basic","Bright Green","#BECF00","GFA00"],["10502","PLA Basic","Blackboard Green","#537F67","GFA00"],
+["10300","PLA Basic","Orange","#FF6A13","GFA00"],["10602","PLA Basic","Blue Grey","#5B6579","GFA00"],
+["","PLA Matte","Ice Blue","#A3D8E1","GFA01"]
 ].map(([code,type,color,hex,fid])=>({code,type,color,hex,fid,vendor:"Bambu Lab",owned:true}));
 /* Rob's other brands. skin:true is the face filament: faces take it whenever it is in the palette. */
 {const dc=OWNED.find(f=>f.color==="Dark Chocolate");if(dc)dc.hairFil=true;} /* the hair filament */
