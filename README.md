@@ -35,8 +35,12 @@ under the target is the usual reason a custom ends up visibly short on a shelf.
 
 **2. Subtract for hair above the skull.** A listed height is effectively
 measured to the top of the skull. Where a sculpt carries volume above that, back
-off about a millimetre. At 1:16 one millimetre is sixteen real inches, so these
-corrections stay small.
+off about a millimetre. At 1:16 one millimetre is sixteen real millimetres --
+about five eighths of an inch -- so a hair correction of a millimetre or so is
+the right order. Bulk that stands well clear of the skull is not hair in this
+sense: a mane, a pompadour or a crest goes in `topper_mm` with `above_crown`
+naming it, the same as a helmet crest, so the body is still built to the full
+crown height.
 
 ## Data
 
