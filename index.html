@@ -10568,7 +10568,13 @@ async function run(){S.patterned=false;
     logS(`Coloring ${p.name}… (${active.indexOf(pi)+1} of ${active.length})`,active.indexOf(pi)/Math.max(1,active.length));await tick();
     let tr;if(photoOnly){/* how far each face sits from the figure's surface: far means hidden (joints, sockets) */
       const g=pieceGeo(pi,parted?regM:null),dist=new Float32Array(g.n);
-      if(parted)for(let t=0;t<g.n;t++)dist[t]=G.near(g.c[t*3],g.c[t*3+1],g.c[t*3+2],8)[1];
+      /* This distance is only ever read against tol, a few lines down, so the search stops at the ring that
+         settles that comparison instead of measuring how far away a far face really is. On a vehicle it has to:
+         the model's box is mostly empty air, so the hollow interiors and cut faces walked all 8 rings -- a few
+         thousand empty cells each -- in a loop that never yielded, and the page went dead rather than slow. */
+      if(parted){const tolP=Math.max(3,4*(Mx?lastErr:0)),cg=al.diag/80,rN=Math.max(1,Math.min(8,Math.ceil(tolP/cg)+1));let lastT=Date.now();
+        for(let t=0;t<g.n;t++){if((t&4095)===0&&Date.now()-lastT>40){logS(`Coloring ${p.name}\u2026 (${active.indexOf(pi)+1} of ${active.length})`,(active.indexOf(pi)+t/g.n)/Math.max(1,active.length));await tick();lastT=Date.now();}
+          dist[t]=G.near(g.c[t*3],g.c[t*3+1],g.c[t*3+2],rN)[1];}}
       tr={rgb:new Float32Array(g.n*3).fill(0.5),dist};}
     else tr=await C.transferColors(p,cloud,Mx,tick);raws.push(tr);tol[pi]=photoOnly?Math.max(3,4*(Mx?lastErr:0)):Math.max(0.5,3*(Mx?lastErr:0)+2*al.err);} /* from photos, a part may differ from the whole figure by a few mm and still be on show; contacts are found apart */
   rebuildIndex();S.areaC={};
