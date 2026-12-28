@@ -36,12 +36,28 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
    document.getElementById(id).dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));
  },{id,name,src});};
 
- await put('spcDropT',path.basename(IN3MF),IN3MF);
+ /* decoded: these are URLs, so basename alone hands the page "Big%20Bear%20Ultimate.3mf" and the figure
+    auto-detect, which matches a part name against the file stem, never matches. */
+ await put('spcDropT',decodeURIComponent(path.basename(IN3MF)),IN3MF);
  await new Promise(r=>setTimeout(r,35000));
- await put('spcDropI',path.basename(COLORED),COLORED);
+ await put('spcDropI',decodeURIComponent(path.basename(COLORED)),COLORED);
  await new Promise(r=>setTimeout(r,25000));
- await pg.evaluate(()=>{[...document.querySelectorAll('#spcPieces input[data-plate]')]
-   .forEach(c=>{if(!c.checked){c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));}});});
+ /* Tick the pieces -- but NOT the one the tool has already marked as the whole figure. It unticks that one itself,
+    and force-ticking everything put it back in the active set, which is the very fault being chased: with no figure
+    the pieces are never registered onto the body and each is painted by where it sits on the plate. The harness was
+    profiling the broken path. FIGURE=off reproduces that on purpose. */
+ await pg.evaluate(off=>{const S=window._spcS;
+   [...document.querySelectorAll('#spcPieces input[data-plate]')].forEach((c,i)=>{
+     if(!c.checked){c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));}});
+   /* The plate boxes already skip the marked figure, so nothing here re-ticks it, and dropping the colored model
+      does not clear it either -- both were checked. What DOES decide it is the file name: the auto-detect matches a
+      part name against the file stem (nmKey at ui.js:134), so "Big Bear Ultimate.3mf" finds the part "Big Bear
+      Ultimate" and a copy served as "bigbear.3mf" finds nothing, leaves figPart at -1, and the pieces are never
+      registered onto the body. Serve the file under its real name. FIGURE=off reproduces the fault on purpose. */
+   if(off&&S&&S.figPart>=0){const b=document.querySelector(`#spcPieces button[data-fig="${S.figPart}"]`);if(b)b.click();}},
+   process.env.FIGURE==='off');
+ const figState=await pg.evaluate(()=>{const S=window._spcS;return {figPart:S?S.figPart:'?',on:S?[...S.on].length:'?'};});
+ console.log(`figPart=${figState.figPart}  ticked=${figState.on}${figState.figPart<0?'   (NO FIGURE -- pieces will not be registered onto the body)':''}`);
 
  /* the probe: installed before the run, fires at every stage the tool already announces */
  await pg.evaluate(STEP=>{
@@ -49,7 +65,16 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
   window._spcSnap=(tag,lab,colFn,hid)=>{
    try{
     if(!S.raw||!lab)return;
-    let sum=0,area=0;const per=new Map();
+    /* Mean dE to the source counts quantising into printable regions as damage, when quantising is the job, so it
+       flattens out at the pipeline's own attractor and hides a real misassignment inside it. The measure that tells
+       the two apart: given the regions this stage HAS, which one is nearest each face's source color? Paint that went
+       to a different one is misassigned. Quantising scores zero on that, because it keeps every face on its nearest
+       region; only paint put on the wrong region shows. */
+    const regLab=new Map();
+    for(let i=0;i<S.nFaces;i+=STEP){const L=lab[i];if(L==null||L<0||regLab.has(L))continue;
+      let rgb=null;try{rgb=colFn&&colFn(L);}catch(e){}
+      if(rgb)regLab.set(L,C.lab(rgb[0],rgb[1],rgb[2]));}
+    let sum=0,area=0,miss=0;const per=new Map();
     for(let i=0;i<S.nFaces;i+=STEP){
       if(hid&&hid[i])continue;const L=lab[i];if(L==null||L<0)continue;
       /* only faces the color source actually covered. S.raw starts as a 0.8 grey fill and transferColors leaves a
@@ -65,11 +90,15 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
       const d=C.dE(C.lab(rgb[0],rgb[1],rgb[2]),C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]));
       if(!isFinite(d))continue;
       sum+=d*a;area+=a;
+      /* nearest of the regions this stage actually has */
+      {const sl=C.lab(S.raw[i*3],S.raw[i*3+1],S.raw[i*3+2]);let bk=null,bv=Infinity;
+       for(const [k,rl] of regLab){const dd=C.dE(rl,sl);if(dd<bv){bv=dd;bk=k;}}
+       if(bk!==null&&bk!==L)miss+=a;}
       /* which piece each sampled face belongs to, so a bad pass can be named by piece */
       let pi=0;while(pi+1<S.offs.length&&S.offs[pi+1]<=i)pi++;
       const e=per.get(pi)||[0,0];e[0]+=d*a;e[1]+=a;per.set(pi,e);}
     if(!area)return;
-    window.__st.push({tag,dE:sum/area,per:[...per].map(([pi,e])=>[S.parts[pi]?S.parts[pi].name:pi,e[0]/e[1]])});
+    window.__st.push({tag,dE:sum/area,miss:100*miss/area,per:[...per].map(([pi,e])=>[S.parts[pi]?S.parts[pi].name:pi,e[0]/e[1]])});
    }catch(e){}};
  },STEP);
 
@@ -81,7 +110,8 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
 
  const out=await pg.evaluate(()=>window.__st||[]);
  const f=x=>x.toFixed(2).padStart(6);
- console.log(`\nagreement with the colored model, pass by pass (area-weighted mean dE2000; lower is better)\n`);
+ console.log(`\n   dE   misassigned   pass  (dE: mean to source, inflated by honest quantising.`+
+   `\n                             misassigned: area NOT on its nearest available region -- this is the real fault)\n`);
  /* the step: snapshots fire BEFORE the pass they are named for, while kmeans, merged and solved fire after theirs.
     So a rise between two entries is the work of what ran BETWEEN them, and the report names both ends rather than
     pinning it on one pass -- an off-by-one here sends you chasing the wrong code, which it did on the first run. */
@@ -89,14 +119,21 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
  for(const s of out){
    const d=prev==null?0:s.dE-prev;
    const mark=prev==null?'      ':(d>0.25?`  WORSE +${d.toFixed(2)}`:d<-0.25?`  better ${d.toFixed(2)}`:'      ');
-   console.log(`${f(s.dE)}${mark}   ${s.tag.slice(0,72)}`);
+   console.log(`${f(s.dE)}  ${(s.miss||0).toFixed(1).padStart(5)}%${mark}   ${s.tag.slice(0,60)}`);
    if(prev!=null&&d>0.25){
      const byPiece=(s.per||[]).map(([n,v])=>{const p0=(worstPrev||[]).find(x=>x[0]===n);return [n,v-(p0?p0[1]:v)];})
        .filter(x=>x[1]>0.3).sort((a,b)=>b[1]-a[1]).slice(0,4);
      if(byPiece.length)console.log(`         hit: ${byPiece.map(x=>x[0].replace(/^.*?_/,'')+' +'+x[1].toFixed(1)).join(', ')}`);
      worst.push([(prevTag?prevTag.slice(0,46)+'  ->  ':'')+s.tag.slice(0,46),d]);}
    var worstPrev=s.per;prev=s.dE;prevTag=s.tag;}
- console.log(`\nfirst pass measured ${out.length?out[0].dE.toFixed(2):'-'}, last ${out.length?out[out.length-1].dE.toFixed(2):'-'}`);
+ console.log(`\ndE ${out.length?out[0].dE.toFixed(2):'-'} -> ${out.length?out[out.length-1].dE.toFixed(2):'-'}`+
+   `   misassigned ${out.length?(out[0].miss||0).toFixed(1):'-'}% -> ${out.length?(out[out.length-1].miss||0).toFixed(1):'-'}%`);
+ /* the passes that put paint on the wrong region, which is the fault worth chasing */
+ let pm=null,pmTag=null,mw=[];
+ for(const s2 of out){if(pm!=null&&(s2.miss-pm)>0.5)mw.push([(pmTag||'').slice(0,42)+'  ->  '+s2.tag.slice(0,42),s2.miss-pm]);pm=s2.miss;pmTag=s2.tag;}
+ if(mw.length){console.log(`\nwhere paint went onto the WRONG region, biggest first:`);
+   mw.sort((a,b)=>b[1]-a[1]).forEach(([t,d])=>console.log(`  +${d.toFixed(1)}%  ${t}`));}
+ else console.log(`\nno pass put paint onto a wrong region.`);
  if(worst.length){console.log(`\nwhere it got worse, biggest first (the change happened BETWEEN the two named points):`);
    worst.sort((a,b)=>b[1]-a[1]).forEach(([t,d])=>console.log(`  +${d.toFixed(2)}  ${t.slice(0,72)}`));}
  else console.log(`\nno pass made it worse.`);
