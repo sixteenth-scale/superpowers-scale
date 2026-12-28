@@ -61,9 +61,18 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
 
  /* the probe: installed before the run, fires at every stage the tool already announces */
  await pg.evaluate(STEP=>{
-  const C=window.SPC,S=window._spcS;window.__st=[];
-  window._spcSnap=(tag,lab,colFn,hid)=>{
+  const C=window.SPC,S=window._spcS;window.__st=[];let frozen=null;
+  window._spcSnap=(tag,lab,colFn,hid0)=>{
    try{
+    /* Freeze the hidden mask at the first snapshot and use that copy for every stage after it.
+       fillHidden seeds hidden faces from a neighbouring piece and then clears their hid flag IN PLACE, so with the
+       live mask those faces join the count partway through the run -- and they have no trustworthy source color,
+       because they were hidden from the color model in the first place. That made fillHidden look like the biggest
+       fault in the pipeline (off, it "improved" the end from 13.4% to 10.2%) when all it does is let 3% more area be
+       measured. A copy is needed, not a reference: the array is mutated, so holding the same object changes with it.
+       The first snapshot is kmeans, well before fillHidden, so the frozen mask is the honest one. */
+    if(!frozen&&hid0)frozen=Uint8Array.from(hid0);
+    const hid=frozen||hid0;
     if(!S.raw||!lab)return;
     /* Mean dE to the source counts quantising into printable regions as damage, when quantising is the job, so it
        flattens out at the pipeline's own attractor and hides a real misassignment inside it. The measure that tells
