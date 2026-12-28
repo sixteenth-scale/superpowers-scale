@@ -11285,8 +11285,27 @@ async function run(){S.patterned=false;
   S.undo=[];q("spcUndo").disabled=true;S.selected=-1;
   showViewer(true);renderRegions();q("spcSave").disabled=false;q("spcGo").disabled=false;
   const bad=S.regions.filter(r=>r.dE>10).length;
+  /* "no close match on your shelf" left you to work out for yourself what would fix it. The whole filament library is
+     already here, so the flag now names the spool that would close the gap -- and stays quiet when nothing would, which
+     is the honest answer for a very dark color: Big Bear's harness at #420706 has no filament within dE 12 anywhere in
+     the library, so Dark Chocolate at 14.5 is already as near as it gets and there is nothing to buy. */
+  let buy="";
+  if(bad&&typeof LIB_ROWS!=="undefined"&&!window._spcNoBuyHint)try{
+    const MULTI=/mystic|magic|dual|rainbow|gradient|tri-?colou?r|multi|marble|galaxy|celestial|starlight|sparkle/i;
+    const have=new Set(C.PAL.filter(f=>f.owned!==false).map(f=>(f.hex||"").toUpperCase()));
+    const tips=[];
+    for(const r of S.regions.filter(r=>r.dE>10).sort((a,b)=>b.area-a.area)){
+      if(!r.rgb)continue;const l=C.lab(...r.rgb);let best=null;
+      for(const row of LIB_ROWS){const hx=row[4];if(!hx||MULTI.test(row[3]||"")||have.has(("#"+hx).toUpperCase()))continue;
+        const d=C.dE(l,C.labHex("#"+hx));if(!best||d<best.d)best={d,row};}
+      /* only worth naming when it clearly beats what the shelf already managed */
+      if(best&&best.d+3<=r.dE){const w=best.row;
+        tips.push(`${[w[0],w[1],w[2],w[3]].filter(Boolean).join(" ")} #${w[4]} would take ${Math.round(r.area)} mm² from ΔE ${r.dE.toFixed(1)} to ${best.d.toFixed(1)}`);}
+      if(tips.length>=2)break;}
+    if(tips.length)buy="\nTo close the gap: "+tips.join("; ")+".";
+  }catch(e){console.warn(e);}
   logS(`Done — ${S.regions.length} regions on ${new Set(S.regions.map(r=>r.fil)).size} filaments.`+
-    (bad?` ${bad} flagged: no close match on your shelf.`:"")+(flags.length?`\nCheck these pieces, they did not fit the figure cleanly: ${flags.join(", ")}`:""));
+    (bad?` ${bad} flagged: no close match on your shelf.`:"")+buy+(flags.length?`\nCheck these pieces, they did not fit the figure cleanly: ${flags.join(", ")}`:""));
 }
 /* hidden surfaces (sockets, cavities, cut faces, joints) take the color of the visible surface they
    meet: each hidden face takes the nearest bordering color across the mesh, so a wing socket goes red
