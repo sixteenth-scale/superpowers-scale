@@ -73,6 +73,13 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
        The first snapshot is kmeans, well before fillHidden, so the frozen mask is the honest one. */
     if(!frozen&&hid0)frozen=Uint8Array.from(hid0);
     const hid=frozen||hid0;
+    /* How many of the measured faces actually changed label since the last stage. Without this a score can move for
+       reasons that are not repainting at all -- a region's color redefined under a label, a mask opening up -- and a
+       pass gets blamed for arithmetic. A stage that changes nothing and still moves the score is an artifact. */
+    let chg=0;
+    if(window.__prevLab){const pv=window.__prevLab;
+      for(let i=0;i<S.nFaces;i+=STEP){if(hid&&hid[i])continue;if(lab[i]!==pv[i])chg++;}}
+    window.__prevLab=Int32Array.from(lab);
     if(!S.raw||!lab)return;
     /* Mean dE to the source counts quantising into printable regions as damage, when quantising is the job, so it
        flattens out at the pipeline's own attractor and hides a real misassignment inside it. The measure that tells
@@ -107,7 +114,7 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
       let pi=0;while(pi+1<S.offs.length&&S.offs[pi+1]<=i)pi++;
       const e=per.get(pi)||[0,0];e[0]+=d*a;e[1]+=a;per.set(pi,e);}
     if(!area)return;
-    window.__st.push({tag,dE:sum/area,miss:100*miss/area,per:[...per].map(([pi,e])=>[S.parts[pi]?S.parts[pi].name:pi,e[0]/e[1]])});
+    window.__st.push({tag,chg,dE:sum/area,miss:100*miss/area,per:[...per].map(([pi,e])=>[S.parts[pi]?S.parts[pi].name:pi,e[0]/e[1]])});
    }catch(e){}};
  },STEP);
 
@@ -123,7 +130,8 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
  const out=await pg.evaluate(()=>window.__st||[]);
  const f=x=>x.toFixed(2).padStart(6);
  console.log(`\n   dE   misassigned   pass  (dE: mean to source, inflated by honest quantising.`+
-   `\n                             misassigned: area NOT on its nearest available region -- this is the real fault)\n`);
+   `\n                             misassigned: area NOT on its nearest available region.`+
+   `\n                             changed: sampled faces repainted since the last stage -- 0 with a moving score means an artifact)\n`);
  /* the step: snapshots fire BEFORE the pass they are named for, while kmeans, merged and solved fire after theirs.
     So a rise between two entries is the work of what ran BETWEEN them, and the report names both ends rather than
     pinning it on one pass -- an off-by-one here sends you chasing the wrong code, which it did on the first run. */
@@ -131,7 +139,7 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
  for(const s of out){
    const d=prev==null?0:s.dE-prev;
    const mark=prev==null?'      ':(d>0.25?`  WORSE +${d.toFixed(2)}`:d<-0.25?`  better ${d.toFixed(2)}`:'      ');
-   console.log(`${f(s.dE)}  ${(s.miss||0).toFixed(1).padStart(5)}%${mark}   ${s.tag.slice(0,60)}`);
+   console.log(`${f(s.dE)}  ${(s.miss||0).toFixed(1).padStart(5)}%  ${String(s.chg||0).padStart(7)}${mark}   ${s.tag.slice(0,52)}`);
    if(prev!=null&&d>0.25){
      const byPiece=(s.per||[]).map(([n,v])=>{const p0=(worstPrev||[]).find(x=>x[0]===n);return [n,v-(p0?p0[1]:v)];})
        .filter(x=>x[1]>0.3).sort((a,b)=>b[1]-a[1]).slice(0,4);

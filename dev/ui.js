@@ -602,7 +602,7 @@ async function run(){S.patterned=false;
   if(!window._spcNoFillHid)fillHidden(hid,active,regM);
   if(!window._spcNoHems1)smoothHems(active);
   if(!window._spcNoQuilt)quiltPanels(active,regM,hid);
-  if(S.colored&&S.photoRaw&&!S.patterned)photoOverride(active); /* the quilt rule owns a patterned costume */
+  if(S.colored&&S.photoRaw&&!S.patterned&&!window._spcNoPhotoOv)photoOverride(active); /* the quilt rule owns a patterned costume */
   /* on a patterned figure the seam cut is the last word on the costume: the finishing passes below may touch skin,
      gloves, belts and hidden faces, but a costume patch they repaint goes back to the seam cut at the end */
   if(S.patterned){S.quiltLab=S.label.slice();S.quiltSet=new Set();S.regions.forEach((r,x)=>{if(r.rgb){const l=C.lab(...r.rgb);if(Math.hypot(l[1],l[2])>20)S.quiltSet.add(x);}});}
