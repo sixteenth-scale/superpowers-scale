@@ -73,6 +73,7 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
    }catch(e){}};
  },STEP);
 
+ if(process.env.OFF)await pg.evaluate(fs=>{fs.split(',').forEach(f=>{window[f.trim()]=1;});},process.env.OFF);
  await pg.evaluate(()=>document.getElementById('spcGo').click());
  for(let i=0;i<260;i++){await new Promise(r=>setTimeout(r,5000));
    const d=await pg.evaluate(()=>document.getElementById('spcLog').innerText.slice(0,40)).catch(()=>'');
@@ -81,7 +82,10 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
  const out=await pg.evaluate(()=>window.__st||[]);
  const f=x=>x.toFixed(2).padStart(6);
  console.log(`\nagreement with the colored model, pass by pass (area-weighted mean dE2000; lower is better)\n`);
- let prev=null,worst=[];
+ /* the step: snapshots fire BEFORE the pass they are named for, while kmeans, merged and solved fire after theirs.
+    So a rise between two entries is the work of what ran BETWEEN them, and the report names both ends rather than
+    pinning it on one pass -- an off-by-one here sends you chasing the wrong code, which it did on the first run. */
+ let prev=null,prevTag=null,worst=[];
  for(const s of out){
    const d=prev==null?0:s.dE-prev;
    const mark=prev==null?'      ':(d>0.25?`  WORSE +${d.toFixed(2)}`:d<-0.25?`  better ${d.toFixed(2)}`:'      ');
@@ -90,10 +94,10 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
      const byPiece=(s.per||[]).map(([n,v])=>{const p0=(worstPrev||[]).find(x=>x[0]===n);return [n,v-(p0?p0[1]:v)];})
        .filter(x=>x[1]>0.3).sort((a,b)=>b[1]-a[1]).slice(0,4);
      if(byPiece.length)console.log(`         hit: ${byPiece.map(x=>x[0].replace(/^.*?_/,'')+' +'+x[1].toFixed(1)).join(', ')}`);
-     worst.push([s.tag,d]);}
-   var worstPrev=s.per;prev=s.dE;}
+     worst.push([(prevTag?prevTag.slice(0,46)+'  ->  ':'')+s.tag.slice(0,46),d]);}
+   var worstPrev=s.per;prev=s.dE;prevTag=s.tag;}
  console.log(`\nfirst pass measured ${out.length?out[0].dE.toFixed(2):'-'}, last ${out.length?out[out.length-1].dE.toFixed(2):'-'}`);
- if(worst.length){console.log(`\npasses that made it worse, biggest first:`);
+ if(worst.length){console.log(`\nwhere it got worse, biggest first (the change happened BETWEEN the two named points):`);
    worst.sort((a,b)=>b[1]-a[1]).forEach(([t,d])=>console.log(`  +${d.toFixed(2)}  ${t.slice(0,72)}`));}
  else console.log(`\nno pass made it worse.`);
  await br.close();
