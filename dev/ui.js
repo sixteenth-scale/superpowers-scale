@@ -1169,6 +1169,17 @@ async function run(){S.patterned=false;
   /* pins the assembly set aside are never seen once the figure is together: they take the figure's main paint, so they need no filament of their own */
   if(S.asm&&S.asm.out.length)try{const ar=S.regions.map(()=>0);for(let i=0;i<S.nFaces;i++)if(S.label[i]>=0)ar[S.label[i]]+=S.area[i];let b=-1;ar.forEach((x,i)=>{if(b<0||x>ar[b])b=i;});
     if(b>=0)for(const pi of S.asm.out){if(!S.on.has(pi)||!/pin\b|\bpeg\b/i.test(S.parts[pi].name))continue;const o=S.offs[pi],n=S.parts[pi].m.f.length/3;for(let t=0;t<n;t++)S.label[o+t]=b;}}catch(e){console.warn('pins',e);}
+  /* last of all, after every pass that moves paint and before the areas are summed for the region table: the
+     finishing passes are measured moving about a fifth of a figure's paint off the source colors, and no single
+     one of them can be blamed, so what they moved is put back here. Placed earlier, before the final snapshot,
+     it recovered misassigned area from 16.4% to 6.3% and the tail passes undid nearly all of it by the end. */
+  /* snapshot taken directly: stepT is a local of the block above and is not in scope this far down */
+  if(window._spcSnap)window._spcSnap('step:reconcile active hid',S.label,x=>S.regions[x]&&S.regions[x].rgb,hid);
+  if(!window._spcNoReconcile)try{const mv=reconcile(active,hid);
+    if(mv>=1)logS(`Put back ${Math.round(mv)} mm² the finishing passes had moved off the reference colors`);
+  }catch(e){console.warn('reconcile',e);(window._spcDbg=window._spcDbg||{}).reconcileErr=String(e&&e.stack||e);}
+  /* and after, so the pass can be scored: with only the snapshot before it, its effect was invisible */
+  if(window._spcSnap)window._spcSnap('step:reconciled',S.label,x=>S.regions[x]&&S.regions[x].rgb,hid);
   sumAreas();
   matchFilaments(slots);
   if(S.patterned)try{shadeTwins(active);}catch(e){console.warn(e);}
@@ -2357,6 +2368,49 @@ function evenStripe(pi,F,hid){const g=pieceGeo(pi,null),o=S.offs[pi],n=g.n,nb=S.
   let put=0,clr=0;for(let t=0;t<n;t++){if(nx[t]){if(S.label[o+t]!==P){S.label[o+t]=P;put++;}S.keep[o+t]=1;}else if(F.ok[t]&&S.label[o+t]===P&&!(F.bl&&F.bl[t])){S.label[o+t]=B;S.keep[o+t]=0;clr++;}}
   F.ok=nx;
   return nm+" band"+cnt+" comps"+areas.length+" isl"+isl+" +"+put+" -"+clr;}
+/* The last word, and the only pass that checks its own work against the source rather than against a rule.
+   Why it exists: measured pass by pass, the finishing passes move about a fifth of a figure's paint away from the
+   colors the colored model carries, and not one of them is load-bearing -- disable any single one and the others do
+   its work (fillHidden, cleanIslands, smoothHems, photoOverride and the three twin passes each tested null, while
+   together they cost 11 points of misassigned area). So they cannot be fixed one at a time. This runs after all of
+   them and puts back what they moved: a face whose own source color clearly prefers another of the regions already
+   chosen goes back to that region.
+   What keeps it printable: nothing moves face by face. Faces that agree on where they belong are grouped into
+   connected patches and a patch moves only if it is bigger than a minimum area, so the pass recovers real blocks of
+   color and cannot scatter single triangles across a plate. Paint placed on purpose is untouchable -- both keep
+   masks are honored -- and so is any face the source never saw, which is left exactly as the passes left it.
+   MARGIN is the evidence it demands: the new region must beat the current one by this much, so a face sitting
+   between two filaments is not flipped on rounding. */
+function reconcile(active,hid){
+  const MARGIN=+(window._spcRecMargin||2.5),MINA=+(window._spcRecMinArea||1.0);
+  const RL=S.regions.map(r=>r&&r.rgb?C.lab(...r.rgb):null);
+  const rep=[];let movedF=0,movedA=0,held=0;
+  for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi],A=S.area;
+    const pref=new Int32Array(n).fill(-1);let pa=0;
+    for(let t=0;t<n;t++){const i=o+t;
+      if(hid&&hid[i])continue;
+      if((S.keep&&S.keep[i])||(S.keepHard&&S.keepHard[i])){held++;continue;}
+      const L=S.label[i];if(L<0||!RL[L])continue;
+      const r0=S.raw[i*3],g0=S.raw[i*3+1],b0=S.raw[i*3+2];
+      /* the source says nothing here: a face it never saw, or one left at the grey fill */
+      if(r0===0&&g0===0&&b0===0)continue;
+      if(Math.abs(r0-0.8)<1e-6&&Math.abs(g0-0.8)<1e-6&&Math.abs(b0-0.8)<1e-6)continue;
+      const sl=C.lab(r0,g0,b0),dCur=C.dE(RL[L],sl);
+      let bk=-1,bv=Infinity;
+      for(let k=0;k<RL.length;k++){if(!RL[k])continue;const d=C.dE(RL[k],sl);if(d<bv){bv=d;bk=k;}}
+      if(bk>=0&&bk!==L&&bv+MARGIN<=dCur){pref[t]=bk;pa+=A[i];}}
+    if(!pa)continue;
+    const seen=new Uint8Array(n);
+    for(let s0=0;s0<n;s0++){if(seen[s0]||pref[s0]<0)continue;
+      const P=pref[s0],c=[s0];seen[s0]=1;let ar=0;
+      for(let h=0;h<c.length;h++){const t=c[h];ar+=A[o+t];
+        for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||seen[u]||pref[u]!==P)continue;seen[u]=1;c.push(u);}}
+      /* too small to print as its own color: leave it with the paint around it */
+      if(ar<MINA)continue;
+      for(const t of c)S.label[o+t]=P;movedF+=c.length;movedA+=ar;}
+    rep.push(`${p.name.replace(/^.*?_\d+_/,"")}: ${Math.round(pa)} mm² wanted moving`);}
+  (window._spcDbg=window._spcDbg||{}).reconcile={movedFaces:movedF,movedArea:Math.round(movedA),heldByKeep:held,per:rep};
+  return movedA;}
 function limbBlotches(active,hid){const rep=[];
   for(const pi of active){const nm=S.parts[pi].name;if(!/(^|[^a-z])(arm|thigh|calf|shin|leg|boot|glove|hand)([^a-z]|$)/i.test(nm)||/pin|peg/i.test(nm))continue;
     const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi],A=S.area;let tot=0;for(let t=0;t<n;t++)tot+=A[o+t];
