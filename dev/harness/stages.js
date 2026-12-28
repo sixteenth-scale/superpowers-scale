@@ -108,6 +108,9 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
    const d=await pg.evaluate(()=>document.getElementById('spcLog').innerText.slice(0,40)).catch(()=>'');
    if(/Done|could not|Error/.test(d))break;}
 
+/* the tool's own log, so a warning it is supposed to raise can be checked instead of assumed */
+ const lg=await pg.evaluate(()=>{const e=document.getElementById('spcLog');return e?e.innerText:'';}).catch(()=>'');
+ if(lg)console.log('--- tool log ---\n'+lg.split('\n').filter(l=>l.trim()).slice(-6).join('\n')+'\n--- end log ---');
  const out=await pg.evaluate(()=>window.__st||[]);
  const f=x=>x.toFixed(2).padStart(6);
  console.log(`\n   dE   misassigned   pass  (dE: mean to source, inflated by honest quantising.`+

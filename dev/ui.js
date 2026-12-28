@@ -133,7 +133,25 @@ function setupTarget(){
      never recognised -- it stayed ticked as a fifteenth body part, was fitted onto the figure and painted like one. */
   const nmKey=x=>x.replace(/\.\w+$/,"").toLowerCase().replace(/[\s_\-]+/g,"");
   const stem=nmKey(t.name);
-  if(t.parts.length>1){const fi=t.parts.findIndex(p=>nmKey(p.name)===stem);if(fi>=0&&!S.figure){S.figPart=fi;S.on.delete(fi);}}
+  if(t.parts.length>1){let fi=t.parts.findIndex(p=>nmKey(p.name)===stem);
+    /* The name match alone is a trap: it compares a part name with the FILE STEM, so "Big Bear Ultimate.3mf" finds
+       the part "Big Bear Ultimate" and the same project saved as "bigbear.3mf" finds nothing at all -- and nothing
+       says so. With no figure the pieces are never registered onto the body and each is painted by whatever the
+       colored model happens to cover where that piece sits on the plate, which is not a worse answer but a
+       meaningless one.
+       So when the file name does not help, read the part names instead, which a part-out always sets: every piece is
+       named for the figure it came from, so the figure's own name is a strict prefix of all of theirs. Exactly one
+       part may qualify, and on a plate of nothing but cut pieces none does -- they share the prefix, but no piece IS
+       it. Geometry was tried first and is no good here: the pieces are spread over a 443 x 398 mm plate, so the
+       figure holds 1.6% of the footprint like everything else, and the torso carries 206k faces against the figure's
+       236k, so neither size nor density separates them. Height alone does not either -- a rigid leg is 0.54 of the
+       figure against a calf's 0.33, close enough to the same ratio to mark a leg as the figure on a pieces-only
+       plate, which would quietly drop a real piece from the paint. */
+    if(fi<0){const keys=t.parts.map(p=>nmKey(p.name));
+      const cand=[];for(let a=0;a<keys.length;a++){if(!keys[a])continue;
+        if(keys.every((k,b)=>b===a||(k.length>keys[a].length&&k.startsWith(keys[a]))))cand.push(a);}
+      if(cand.length===1)fi=cand[0];}
+    if(fi>=0&&!S.figure){S.figPart=fi;S.on.delete(fi);}}
   /* a fit coupon or calibration block rides along in the project but is not part of the figure: it has no place on
      the sculpt, so fitting it there can only land it somewhere wrong and feed that wrong patch into the palette.
      It is left unticked, and can be ticked by hand like any other piece. */
@@ -269,6 +287,14 @@ async function run(){S.patterned=false;
   /* a second version of a part sits in the same place as the first: it is not run through the coloring at all, and at the end takes the first one's paint, spot for spot */
   active=active.filter(i=>!asmVar.has(i));
   let fig=S.figure?S.figure.parts:S.figPart>=0?[S.parts[S.figPart]]:active.map(i=>S.parts[i]);const parted=!!S.figure||S.figPart>=0;
+  /* Say so when there is nothing to register the pieces onto. Without a figure every piece is colored from where it
+     happens to sit on the plate rather than from where it belongs on the body, and the run still ends with a
+     confident "Done -- 8 regions on 8 filaments". It knows before it starts; it should not spend the time silently.
+     Not a refusal: a part-out often arrives as pieces and nothing else, and the pieces are put together from their
+     own connectors further down. This warns only when that has not happened either. */
+  /* logged on the Done line, not here: log() replaces the status line's innerHTML, so a warning written now is
+     overwritten by the next progress message and the user never sees it. */
+  S.noFig=(!parted&&!S.asm&&active.length>1);
   /* a whole figure exported at another size than its parts (a 50 mm figure for 116 mm parts) is brought to the
      parts' size: their surface area, less the cut faces, matches the figure's */
   if(parted){const sumA=(ps)=>ps.reduce((s,p)=>s+C.areas(p.m,p.M).reduce((a,b)=>a+b,0),0);
@@ -571,10 +597,10 @@ async function run(){S.patterned=false;
   if(!window._spcNoStrips){logS("Fitting paint to raised strips…");await tick();await fitStrips(active,hid);}
   if(window._spcSnap)window._spcSnap('solved',S.label,x=>S.regions[x].rgb,hid);
   S.parts.forEach((p,pi)=>{if(!active.includes(pi))return;const n=p.m.f.length/3,sub=S.label.subarray(S.offs[pi],S.offs[pi]+n);
-    C.cleanIslands(S.nb[pi],S.area.subarray(S.offs[pi],S.offs[pi]+n),sub,0.3);});
+    window._spcNoCleanIsl||C.cleanIslands(S.nb[pi],S.area.subarray(S.offs[pi],S.offs[pi]+n),sub,0.3);});
   window._spcHid=hid;
-  fillHidden(hid,active,regM);
-  smoothHems(active);
+  if(!window._spcNoFillHid)fillHidden(hid,active,regM);
+  if(!window._spcNoHems1)smoothHems(active);
   if(!window._spcNoQuilt)quiltPanels(active,regM,hid);
   if(S.colored&&S.photoRaw&&!S.patterned)photoOverride(active); /* the quilt rule owns a patterned costume */
   /* on a patterned figure the seam cut is the last word on the costume: the finishing passes below may touch skin,
@@ -705,10 +731,10 @@ async function run(){S.patterned=false;
   _tr('blotch');
   /* last sweep: lone faces of another paint (a speck the size of a triangle or two) take the paint round them */
   await stepT('let sw for let pass pass pass for const ');
-  {let sw=0;for(let pass=0;pass<3;pass++)for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi];
+  {let sw=0;for(let pass=0;pass<3&&!window._spcNoSpeck;pass++)for(const pi of active){const o=S.offs[pi],n=S.parts[pi].m.f.length/3,nb=S.nb[pi];
      for(let t=0;t<n;t++){if(S.keepHard&&S.keepHard[o+t])continue;const L=S.label[o+t];const m=new Map();let same=0;for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0)continue;const M=S.label[o+u];if(M===L)same++;else m.set(M,(m.get(M)||0)+1);}
        if(same===0){let b=-1,bv=0;for(const [k,v] of m)if(v>bv){bv=v;b=k;}if(b>=0&&bv>=2){S.label[o+t]=b;sw++;}}}}
-   try{limbBlotches(active,hid);}catch(e){}(window._spcDbg=window._spcDbg||{}).specks2=sw;}
+   try{if(!window._spcNoBlotch)limbBlotches(active,hid);}catch(e){}(window._spcDbg=window._spcDbg||{}).specks2=sw;}
   /* legs are clothed on a figure with a painted suit: skin-tone patches on a thigh, calf or boot are smears off a
      photo (light on a red boot) and take the paint round them */
   await stepT('if S skinReg let ns for const pi of acti');
@@ -1168,7 +1194,10 @@ async function run(){S.patterned=false;
       if(tips.length>=2)break;}
     if(tips.length)buy="\nTo close the gap: "+tips.join("; ")+".";
   }catch(e){console.warn(e);}
-  logS(`Done — ${S.regions.length} regions on ${new Set(S.regions.map(r=>r.fil)).size} filaments.`+
+  const noFig=S.noFig?"\nNo one-piece figure was marked, so the pieces could not be placed on the body: each was "+
+    "colored from wherever it sits on the plate. Mark the whole figure with the figure tag, or drop it into box 2, "+
+    "and run again.":"";
+  logS(`Done — ${S.regions.length} regions on ${new Set(S.regions.map(r=>r.fil)).size} filaments.`+noFig+
     (bad?` ${bad} flagged: no close match on your shelf.`:"")+buy+(flags.length?`\nCheck these pieces, they did not fit the figure cleanly: ${flags.join(", ")}`:""));
 }
 /* hidden surfaces (sockets, cavities, cut faces, joints) take the color of the visible surface they
