@@ -14723,12 +14723,18 @@ function matchFilaments(slots){
       if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     /* a paint this dark is black to the eye whatever tint the model's texture gave it (hair rendered a maroon-black) */
     if(l[0]<20&&r.crown&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
-    const viaHue=b>=0&&C.dE(l,PL[b])>=20;
-    if(b<0||viaHue){let b2=-1,bs2=Infinity,bd2=Infinity;for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs2){bs2=sc;bd2=d;b2=i;}}
+    /* The shelf is consulted whatever the file's own filament scored. It used to be skipped entirely whenever a color the
+       file carries came within dE 20, and dE 20 is not a near match -- Big Bear's mane, a dark red-brown, took Black at
+       19.3 while Dark Chocolate sat at 12.1 on the shelf and was never looked at. */
+    {let b2=-1,bs2=Infinity,bd2=Infinity;for(const i of allowed){if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]),sc=d+pen(i)+chromaPen(l,i);if(sc<bs2){bs2=sc;bd2=d;b2=i;}}
       /* (far nearer: under 0.4 of the distance. Or the paint is a brown — dark and muted — and the file filament a vivid color:
          a brown is not a dark red. A pale tint of a loaded color, a mauve glove against Purple, stays on the loaded filament) */
       const brown=l[0]<30&&Math.hypot(l[1],l[2])<35&&b>=0&&Math.hypot(PL[b][1],PL[b][2])>55;
-      if(b<0||(b2>=0&&(bd2<0.4*C.dE(l,PL[b])||(brown&&bd2<C.dE(l,PL[b]))))){b=b2;bd=bd2;bs=bs2;}}
+      /* (or nearer by a clear margin: the ratio alone asked the shelf to be two and a half times better, which a far
+         worse file filament could still survive -- Silver at 19.2 for a pale blue trim, with Ice Blue at 14.4. Four dE
+         is about where the eye starts to call it a different color, so a smaller gain still leaves the loaded spool in
+         place and nobody is sent to swap one for nothing.) */
+      if(b<0||(b2>=0&&(bd2<0.4*C.dE(l,PL[b])||bd2+4<=C.dE(l,PL[b])||(brown&&bd2<C.dE(l,PL[b]))))){b=b2;bd=bd2;bs=bs2;}}
     if(b<0)for(const i of allowed){const d=C.dE(l,PL[i]);if(d<bd){bd=d;b=i;}}r.fil=b;r.dE=bd;});};
   assign();const mdbg=((window._spcDbg=window._spcDbg||{}).match=['slots '+slots,'first: '+S.regions.map(r=>r.area>0?C.rgb2hex(r.rgb)+(r.hair?'(hair)':'')+(r.skin?'(skin)':'')+'>'+(C.PAL[r.fil]?C.PAL[r.fil].type+' '+C.PAL[r.fil].color:'?')+' '+Math.round(r.dE):'').filter(Boolean).join('; ')]);
   for(;;){const used=new Map();S.regions.forEach(r=>used.set(r.fil,(used.get(r.fil)||0)+r.area));
