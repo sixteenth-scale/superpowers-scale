@@ -2409,7 +2409,9 @@ function reconcile(active,hid){
       if(ar<MINA)continue;
       for(const t of c)S.label[o+t]=P;movedF+=c.length;movedA+=ar;}
     rep.push(`${p.name.replace(/^.*?_\d+_/,"")}: ${Math.round(pa)} mm² wanted moving`);}
-  (window._spcDbg=window._spcDbg||{}).reconcile={movedFaces:movedF,movedArea:Math.round(movedA),heldByKeep:held,per:rep};
+  const cnt=m=>m?m.reduce((x,v)=>x+(v?1:0),0):'absent';
+  (window._spcDbg=window._spcDbg||{}).reconcile={movedFaces:movedF,movedArea:Math.round(movedA),heldByKeep:held,
+    keep:cnt(S.keep),keepHard:cnt(S.keepHard),per:rep};
   return movedA;}
 function limbBlotches(active,hid){const rep=[];
   for(const pi of active){const nm=S.parts[pi].name;if(!/(^|[^a-z])(arm|thigh|calf|shin|leg|boot|glove|hand)([^a-z]|$)/i.test(nm)||/pin|peg/i.test(nm))continue;
