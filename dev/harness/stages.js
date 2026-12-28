@@ -52,6 +52,13 @@ if(!IN3MF||!COLORED){console.error('need IN3MF= and COLORED=');process.exit(2);}
     let sum=0,area=0;const per=new Map();
     for(let i=0;i<S.nFaces;i+=STEP){
       if(hid&&hid[i])continue;const L=lab[i];if(L==null||L<0)continue;
+      /* only faces the color source actually covered. S.raw starts as a 0.8 grey fill and transferColors leaves a
+         face at 0 when it found no colored point near it, so both mean "the source says nothing here". Counting
+         them punished the passes whose whole job is to paint what the source cannot see -- the flat bottom on the
+         plate, hidden faces, pins -- and flattered the ones that repaint visible geometry badly. */
+      {const r0=S.raw[i*3],g0=S.raw[i*3+1],b0=S.raw[i*3+2];
+       if(r0===0&&g0===0&&b0===0)continue;
+       if(Math.abs(r0-0.8)<1e-6&&Math.abs(g0-0.8)<1e-6&&Math.abs(b0-0.8)<1e-6)continue;}
       let rgb=null;try{rgb=colFn&&colFn(L);}catch(e){}
       if(!rgb)continue;
       const a=S.area?S.area[i]:1;
