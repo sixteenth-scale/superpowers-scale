@@ -130,6 +130,21 @@ const RULES={
 /* ---- the stage: runs over the active pieces it knows, writes S.label for them, reports what it did ---- */
 async function sculptRules(active,regM,hid,photo){const rep=[],A=S.area,dbg=(window._spcDbg=window._spcDbg||{});dbg.rules=[];
   const kindOf=nm=>{nm=nm.toLowerCase();if(/pin|peg|wing/.test(nm))return null;if(/calf|leg|lower/.test(nm))return 'boot';if(/thigh|upper/.test(nm))return 'thigh';if(/arm/.test(nm))return 'arm';if(/torso|body|chest/.test(nm))return 'torso';if(/head|helmet/.test(nm))return 'head';return null;};
+  /* ---- a piece whose name says it is one color takes one color. The photo passes split a piece wherever the
+     reference art and the sculpt disagree in outline, and that is worst on the small ones: Big Bear's gloves came
+     out 48% suit yellow, 40% flesh and 12% mane, and no choice of filament mends a glove that is three colors.
+     The color seen most over the piece's visible faces wins, the same test R4 uses inside a sculpted band. ---- */
+  if(!window._spcNoSolid){const solid=[];
+    for(const pi of active){const p=S.parts[pi];if(!/glove|gauntlet|bracer|hand(?![a-z])/i.test(p.name))continue;
+      const o=S.offs[pi],n=p.m.f.length/3,c=new Map();
+      for(let t=0;t<n;t++){if(hid[o+t])continue;const L=S.label[o+t];if(L<0)continue;
+        c.set(L,(c.get(L)||0)+(A?A[o+t]:1));}
+      if(!c.size)continue;
+      let bl=-1,bv=-1,tot=0;for(const [L,v] of c){tot+=v;if(v>bv){bv=v;bl=L;}}
+      let ch=0;for(let t=0;t<n;t++)if(S.label[o+t]>=0&&S.label[o+t]!==bl){S.label[o+t]=bl;ch++;}
+      solid.push([p.name,bl,+(100*bv/tot).toFixed(0),ch]);}
+    if(solid.length){dbg.solid=solid;
+      solid.forEach(x=>log(`${x[0]} is one color all over (${x[2]}% of it already was).`));}}
   /* ---- pass 1: the sculpted regions of every piece (no paint decided yet) ---- */
   const jobs=[];
   for(const pi of active){const p=S.parts[pi],kind=kindOf(p.name);if(!kind)continue;const o=S.offs[pi],nb=S.nb[pi],n=p.m.f.length/3;
