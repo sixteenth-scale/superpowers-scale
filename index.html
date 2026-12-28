@@ -11483,8 +11483,20 @@ function quiltPanels(active,regM,hid){
          majority breaks ties */
       for(const Q of live.slice().sort((a,b)=>b.ar-a.ar)){if(Q.col>=0)continue;const used=new Set();for(const x of Q.nbs){const R=P[x];if(R.id>=0&&R.col>=0)used.add(R.col);}
         let best=-1,bs=Infinity;for(let k=0;k<top.length;k++){const sc=(used.has(k)?1e9:0)+tot[k]-0.3*Q.sh[k];if(sc<bs){bs=sc;best=k;}}Q.col=best;tot[best]+=Q.ar;assigned++;}
-      for(let t=0;t<n;t++){const a=pan[t];if(a<0)continue;const Q=P[a];if(Q.col>=0)S.label[o+t]=top[Q.col].rep;}
-      rep.push(`${p.name}: ${live.length} panels, ${kept} kept, ${assigned} assigned, shares ${Array.from(tot).map(v=>Math.round(100*v/(tot.reduce((a,b)=>a+b,0)||1))).join("/")}%`);}
+      /* the fill above deliberately gives touching panels DIFFERENT colors and levels the area each color covers: that is
+         right for a true patchwork (a harlequin, a jester, Crazy Quilt) and ruinous for an ordinary costume. On a mesh
+         rebuilt from a scan or a generator there are no garment seams to find, so it carved Big Bear's torso into 314
+         panels and dealt the three colors out 33/33/33 -- camouflage over paint that was already correct.
+         So the fill has to agree with what the panels themselves look like before it is allowed to stand: each panel's
+         assigned color is compared with the color that panel actually wears, and unless the two agree over at least half
+         the piece the panels are not color panels and the piece keeps the paint the color solve gave it. */
+      let agree=0,tota=0;
+      for(const Q of live){if(Q.col<0)continue;let bk=-1,bv=-1;
+        for(let k=0;k<top.length;k++)if(Q.sh[k]>bv){bv=Q.sh[k];bk=k;}
+        tota+=Q.ar;if(bk===Q.col)agree+=Q.ar;}
+      const trust=tota>0&&agree>=0.5*tota;
+      if(trust)for(let t=0;t<n;t++){const a=pan[t];if(a<0)continue;const Q=P[a];if(Q.col>=0)S.label[o+t]=top[Q.col].rep;}
+      rep.push(`${p.name}: ${live.length} panels, ${kept} kept, ${assigned} assigned, agree ${Math.round(100*agree/(tota||1))}%${trust?"":" -- quilt rejected, the panels do not match the model's own colors"}, shares ${Array.from(tot).map(v=>Math.round(100*v/(tot.reduce((a,b)=>a+b,0)||1))).join("/")}%`);}
     /* the sculpt's own stitching: faces that lie sunken below the surface smoothed at ~1 mm, added to the seam map */
     for(const pi of active){const p=S.parts[pi];if(/head|helmet|pin|peg|sash|belt|cape/i.test(p.name))continue;try{const g=grooveFaces(pi);let m=cheapMap.get(pi);if(!m){m=new Uint8Array(g.length);cheapMap.set(pi,m);}let k=0;for(let t=0;t<g.length;t++)if(g[t]){m[t]=1;k++;}rep.push(`${p.name}: ${(100*k/g.length).toFixed(1)}% sculpted stitching`);}catch(e){console.warn(e);}}
     /* the collar is costume (green on this suit): white on the torso above the chest is not a belt */
