@@ -4578,7 +4578,12 @@ function matchFilaments(slots){
      would be one more spool to load. Skin-toned: light, warm and muted. The nearest such to the shelf's own skin filament */
   const fileSkin=()=>{if(window._spcNoFileSkin)return -1;const sk=C.PAL.findIndex(f=>f.skin&&f.owned!==false),ref=sk>=0?PL[sk]:[80,8,18];let b=-1,bd=Infinity;
     for(const i of fileFil){const l=PL[i],c=Math.hypot(l[1],l[2]);if(l[0]<60||l[1]<-2||l[2]<4||c<7||c>42)continue;const d=C.dE(l,ref);if(d<bd){bd=d;b=i;}}return bd<=28?b:-1;};
-  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given */if(r.skin){const fs=fileSkin();if(fs>=0&&allowed.includes(fs)){r.fil=fs;r.dE=C.dE(C.lab(...r.rgb),PL[fs]);return;}}if(r.skin&&pick('skin')>=0){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
+  const direct=new Set();const assign=()=>{direct.clear();S.regions.forEach(r=>{if(!r.rgb||r.piping||r.plate||r.skin||r.hair)return;const l=C.lab(...r.rgb);for(const i of fileFil)if(C.dE(l,PL[i])<20)direct.add(i);});S.regions.forEach(r=>{if((r.piping||r.plate)&&r.fil>=0){r.dE=0;return;}/* the trim and the metallic plates keep the filament they were given *//* the skin filament is the skin filament, so that every figure's flesh comes off the same spool -- but only while it is
+       anywhere near the paint. Big Bear's tan gloves read as skin and took Beige at dE 20.6 with Caramel at 5.8 on the shelf.
+       It gives way only when it is a poor match outright (over 15) and the shelf is nearer by a wide margin (8). */
+    const skinOK=j=>{if(j<0)return false;const l0=C.lab(...r.rgb),d=C.dE(l0,PL[j]);if(d<=15)return true;
+      let bd=Infinity;for(const i of allowed){const e=C.dE(l0,PL[i]);if(e<bd)bd=e;}return !(bd+8<=d);};
+    if(r.skin){const fs=fileSkin();if(fs>=0&&allowed.includes(fs)&&skinOK(fs)){r.fil=fs;r.dE=C.dE(C.lab(...r.rgb),PL[fs]);return;}}if(r.skin&&pick('skin')>=0&&skinOK(pick('skin'))){r.fil=pick('skin');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}if(r.hair&&pick('hairFil')>=0){r.fil=pick('hairFil');r.dE=C.dE(C.lab(...r.rgb),PL[r.fil]);return;}const l=C.lab(...r.rgb);let b=-1,bd=Infinity,bs=Infinity;for(const i of fileFil){if(!allowed.includes(i)&&allowed!==owned)continue;if(r.hair&&Math.hypot(PL[i][1],PL[i][2])<6)continue;const d=C.dE(l,PL[i]);const hueOk=sameHue(l,PL[i]);const dd=d<20?d:(hueOk&&d<45?d+(direct.has(i)?0:30):Infinity);if(dd<bd){bd=dd;b=i;bs=-1;}}/* a file filament taken only as a shade of its hue (not a near match) gives way to a shelf filament that is clearly nearer:
        a dark maroon hair is Dark Chocolate, not the Red that happens to be loaded */
     /* a dark paint kept apart from black for its tint takes the filament of that hue: the nearest hue on the shelf among the colored
        filaments, and of two as near, the darker (an indigo costume photographed nearly black is Indigo Purple, not Black) */
@@ -4586,7 +4591,12 @@ function matchFilaments(slots){
         let dh=Math.abs(spcHue(R,G,B)-r.tint);if(dh>180)dh=360-dh;if(dh>25)continue;const sc=dh+PL[i][0]*0.25+pen(i);if(sc<ks){ks=sc;kb=i;}}
       if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     /* a paint this dark is black to the eye whatever tint the model's texture gave it (hair rendered a maroon-black) */
-    if(l[0]<20&&r.crown&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}if(kb>=0){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
+    if(l[0]<20&&r.crown&&!r.skin){let kb=-1,kd=Infinity;for(const i of allowed){if(Math.hypot(PL[i][1],PL[i][2])>=6||PL[i][0]>=20)continue;const d=C.dE(l,PL[i])+pen(i);if(d<kd){kd=d;kb=i;}}
+      /* unless the shelf holds something clearly nearer than any black does. The rule reads a dark crown as black whatever
+         tint it carries, which is right for a near-black maroon, but Big Bear's mane is a red-brown: Black sat at 19.3
+         with Dark Chocolate at 12.1, and black is only barred from giving way when the gain would not be seen. */
+      let ko=-1,kod=Infinity;for(const i of allowed){const d=C.dE(l,PL[i]);if(d<kod){kod=d;ko=i;}}
+      if(kb>=0&&!(ko>=0&&kod+4<=C.dE(l,PL[kb]))){r.fil=kb;r.dE=C.dE(l,PL[kb]);return;}}
     /* The shelf is consulted whatever the file's own filament scored. It used to be skipped entirely whenever a color the
        file carries came within dE 20, and dE 20 is not a near match -- Big Bear's mane, a dark red-brown, took Black at
        19.3 while Dark Chocolate sat at 12.1 on the shelf and was never looked at. */
