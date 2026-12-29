@@ -15004,7 +15004,29 @@ q("spcSave").onclick=async()=>{
     sumAreas();const use=new Map();S.regions.forEach(r=>{if(r.area>0)use.set(r.fil,(use.get(r.fil)||0)+r.area);});
     const order=[...use.entries()].sort((a,b)=>b[1]-a[1]).map(e=>e[0]);
     const ps0=(S.project&&S.project.ps)||null, oldFc=(ps0&&ps0.filament_colour)||[];
-    const fils=oldFc.map((h,i)=>({keep:true,hex:h.slice(0,7).toUpperCase(),fid:((ps0.filament_ids||[])[i])||""}));
+    /* The file's own slot table is not the starting point. A 3MF exported from a part-out can arrive carrying every
+       AMS slot the machine happened to have -- 13 on this one, none of them used by a single triangle -- and adding
+       the paint's filaments on top of those blew past Bambu's limit of 16 and made the export impossible, with the
+       error telling the user to "merge some regions" through a control that does not exist. The shelf is the source
+       of truth, and a project file gets a slot only where something in it still genuinely refers to one.
+       Untouched objects keep their original XML in save3MF, so their references have to survive: slots are kept from
+       the first up to the highest any object still refers to, which needs no renumbering anywhere. Rewritten objects
+       are safe either way, being emitted with extruder 1 and explicit per-triangle paint in the new slots.
+       The safety valve: per-triangle paint encodes its filament inside the attribute, so if the project carries any
+       painted triangle at all the whole table is kept exactly as it was, as before. */
+    let keepN=oldFc.length;
+    try{if(ps0&&S.project){
+      let xml="";
+      const tx=S.project.texts,fs=S.project.files;
+      if(tx)for(const v of tx.values())xml+=v;
+      if(!xml&&fs){const d=new TextDecoder();for(const v of fs.values()){try{const t=d.decode(v);if(/<model|<object/.test(t))xml+=t;}catch(e){}}}
+      if(xml&&!/paint_color=|mmu_segmentation=/.test(xml)){
+        let hi=1;const re=/key="extruder"\s+value="(\d+)"/g;let m;
+        while((m=re.exec(xml)))hi=Math.max(hi,+m[1]||1);
+        keepN=Math.min(oldFc.length,hi);}}
+    }catch(e){console.warn('slot prune',e);}
+    const fils=oldFc.slice(0,keepN).map((h,i)=>({keep:true,hex:h.slice(0,7).toUpperCase(),fid:((ps0.filament_ids||[])[i])||""}));
+    (window._spcDbg=window._spcDbg||{}).slots={inFile:oldFc.length,kept:keepN};
     const slot=new Map();
     order.forEach(pf=>{const p=C.PAL[pf],hex=p.hex.toUpperCase();
       let k=fils.findIndex(f=>f.hex===hex&&(!f.keep||!p.fid||!f.fid||f.fid===p.fid));if(k<0)k=fils.findIndex(f=>f.keep&&f.hex===hex); /* the same color already in the file is the same slot, whatever make it is listed as */
