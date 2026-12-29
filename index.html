@@ -10284,9 +10284,30 @@ function setupTarget(){
        figure against a calf's 0.33, close enough to the same ratio to mark a leg as the figure on a pieces-only
        plate, which would quietly drop a real piece from the paint. */
     if(fi<0){const keys=t.parts.map(p=>nmKey(p.name));
-      const cand=[];for(let a=0;a<keys.length;a++){if(!keys[a])continue;
-        if(keys.every((k,b)=>b===a||(k.length>keys[a].length&&k.startsWith(keys[a]))))cand.push(a);}
-      if(cand.length===1)fi=cand[0];}
+      /* a majority, not all of them: requiring the figure's name to prefix EVERY other part means one stray piece --
+         a calibration block, an accessory added later, a piece renamed by hand -- switches the detection off for the
+         whole project, which is what happened on a real file. Two thirds is still far beyond coincidence, and the
+         safety property holds: among cut pieces alone none is a prefix of any other, so none ever reaches it. */
+      const cand=[];
+      for(let a=0;a<keys.length;a++){if(!keys[a]||keys[a].length<3)continue;
+        let hit=0,oth=0;
+        for(let b=0;b<keys.length;b++){if(b===a)continue;oth++;
+          if(keys[b].length>keys[a].length&&keys[b].startsWith(keys[a]))hit++;}
+        if(oth&&hit>=Math.ceil(0.67*oth))cand.push([a,hit]);}
+      /* if several qualify (nested prefixes), the one that covers most pieces wins; a tie is left alone */
+      /* and it has to be the tallest thing in the project. The name test alone can be fooled when there are few
+         pieces -- "leg" prefixes "leg_left" and "leg_right", which is two out of two -- while a figure stands taller
+         than every piece cut from it by construction. On this part-out the figure spans the full height and the
+         longest piece, a rigid leg, reaches 0.54 of it. Height cannot pick the figure on its own (a leg beats a calf
+         by a similar ratio) but it is a sound second opinion on a name that already looks right. */
+      if(cand.length){cand.sort((x,y)=>y[1]-x[1]);
+        const zext=i=>{const v=C.xf(t.parts[i].M,t.parts[i].m.v);let lo=1e9,hi=-1e9;
+          for(let q=2;q<v.length;q+=3){if(v[q]<lo)lo=v[q];if(v[q]>hi)hi=v[q];}return hi-lo;};
+        if(cand.length===1||cand[0][1]>cand[1][1]){const a=cand[0][0],za=zext(a);
+          let tallest=true;for(let b=0;b<t.parts.length;b++)if(b!==a&&zext(b)>za){tallest=false;break;}
+          if(tallest)fi=a;}}
+      (window._spcDbg=window._spcDbg||{}).figDetect={stem,figPart:fi,
+        candidates:cand.map(([a,h])=>[t.parts[a].name,h]),keys:keys.slice(0,40)};}
     if(fi>=0&&!S.figure){S.figPart=fi;S.on.delete(fi);}}
   /* a fit coupon or calibration block rides along in the project but is not part of the figure: it has no place on
      the sculpt, so fitting it there can only land it somewhere wrong and feed that wrong patch into the palette.
