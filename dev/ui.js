@@ -125,8 +125,28 @@ function ready(){
 }
 
 /* ---------- set up target: geometry, viewer, existing paint ---------- */
+/* Piece names are whatever the person who parted the figure out chose. Big Bear says thigh_left,
+   calf_left, leg_left_RIGID; Robin says LegLeft_Upper, LegLeft_Lower, LegLeft_STATIC. Every paint rule
+   and the assembler key on the first vocabulary, so on the second they all missed: an upper leg read as
+   a rigid leg, a lower leg likewise, the rigid-leg rules never fired on STATIC, and no side was read at
+   all, because \bleft\b cannot match inside ArmLeft. Normalise once here and append the standard words,
+   leaving the piece's own name to show in the list. */
+function canonTag(n0){
+  const raw=String(n0);
+  const w=" "+raw.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_\-.]+/g," ").toLowerCase()+" ";
+  const add=[],legish=/\bleg|\bthigh|\bcalf|\bshin/.test(w);
+  if(legish&&/\bupper\b/.test(w)&&!/thigh/.test(w))add.push("thigh");
+  if(legish&&/\blower\b/.test(w)&&!/calf|shin/.test(w))add.push("calf");
+  if(legish&&!add.length&&/\b(static|solid|fused|one ?piece|whole)\b/.test(w)&&!/rigid/.test(w))add.push("rigid");
+  /* test the side against what the reader downstream sees, which splits on underscores only and not on
+     case, so LegLeft still hides its side there even though the camel split above reveals it here */
+  const wr=" "+raw.replace(/[_\-.]+/g," ").toLowerCase()+" ";
+  if(/left/.test(w)&&!/\bleft\b/.test(wr))add.push("left");
+  if(/right/.test(w)&&!/\bright\b/.test(wr))add.push("right");
+  return add.length?raw+" "+add.join(" "):raw;}
 function setupTarget(){
-  const t=S.target; S.parts=t.parts; S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
+  const t=S.target; S.parts=t.parts;
+  for(const p of t.parts){if(p.disp==null){p.disp=p.name;p.name=canonTag(p.name);}} S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
   S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;S.asm=null;
   const nPl=new Set(t.parts.map(p=>p.plate||0)).size;
   S.on=nPl>1?new Set():new Set(t.parts.map((_,i)=>i));S.figPart=-1;S.isolate=-1;
@@ -217,7 +237,7 @@ function showViewer(keepView){
     for(let t=0;t<nf;t++)S.vmap[o+t]=g+t; S.vrange.set(pi,[o,o+nf]); o+=nf;});
   S.vpos=pos; S.viewer.setGeometry(pos,keepView); paint();
   const iso=S.isolate!=null&&S.isolate>=0&&vis.length===1?S.isolate:-1;
-  q("spcFocus").innerHTML=`<option value="">${iso>=0?"Show all pieces":"Zoom to piece…"}</option>`+shownParts().map(pi=>`<option value="${pi}"${pi===iso?" selected":""}>${esc(S.parts[pi].name)}</option>`).join("");
+  q("spcFocus").innerHTML=`<option value="">${iso>=0?"Show all pieces":"Zoom to piece…"}</option>`+shownParts().map(pi=>`<option value="${pi}"${pi===iso?" selected":""}>${esc(S.parts[pi].disp||S.parts[pi].name)}</option>`).join("");
 }
 function paint(){ if(!S.viewer||!S.vmap)return;
   const n=S.vmap.length,col=new Uint8Array(n*9);
@@ -241,7 +261,7 @@ function renderPieces(){
     keys.map(k=>{const ids=groups.get(k),rest=ids.filter(i=>i!==S.figPart),all=rest.length>0&&rest.every(i=>S.on.has(i));
       /* a plate holding only the whole figure has nothing to color: its box is off and can't be ticked */
       return `<h4><input type="checkbox" data-plate="${k}" ${all?"checked":""} ${rest.length?"":"disabled title=\"Only the whole figure is on this plate — it guides the colors and is never painted\""}>${k?`Plate ${k}`:(keys.length>1?"Off the plates":"Pieces")}</h4>`+
-        ids.map(i=>`<label class="spc-pc${S.on.has(i)?"":" off"}"><input type="checkbox" data-i="${i}" ${S.on.has(i)?"checked":""} ${i===S.figPart?"disabled":""}><span>${esc(S.parts[i].name)}</span><button data-fig="${i}" class="${i===S.figPart?"on":""}" title="This is the one-piece figure the others were cut from">figure</button></label>`).join("");}).join("");
+        ids.map(i=>`<label class="spc-pc${S.on.has(i)?"":" off"}"><input type="checkbox" data-i="${i}" ${S.on.has(i)?"checked":""} ${i===S.figPart?"disabled":""}><span>${esc(S.parts[i].disp||S.parts[i].name)}</span><button data-fig="${i}" class="${i===S.figPart?"on":""}" title="This is the one-piece figure the others were cut from">figure</button></label>`).join("");}).join("");
   box.querySelectorAll("input[data-i]").forEach(c=>c.onchange=()=>{const i=+c.dataset.i;c.checked?S.on.add(i):S.on.delete(i);renderPieces();showViewer();});
   box.querySelectorAll("input[data-plate]").forEach(c=>c.onchange=()=>{groups.get(+c.dataset.plate).forEach(i=>{if(i===S.figPart||(c.checked&&isAux(S.parts[i].name)))return;c.checked?S.on.add(i):S.on.delete(i);});renderPieces();showViewer();});
   box.querySelectorAll("button[data-fig]").forEach(b=>b.onclick=e=>{e.preventDefault();const i=+b.dataset.fig;

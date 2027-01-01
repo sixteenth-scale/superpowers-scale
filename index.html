@@ -9936,6 +9936,8 @@ function spcAssemble(pieces){
   /* underscores are word characters, so \barm never matched _arm_ and \bleg never matched _leg_: every arm and every
      rigid leg on a part-out named the standard way fell through to 'extra' and was never treated as a limb. */
   const roleOf=n0=>{const n=String(n0).replace(/[_\-]+/g,' ');return /pin\b|coupon|\bpeg\b/i.test(n)?'pin':/head/i.test(n)&&!/hand/i.test(n)?'head':/torso|chest|body/i.test(n)&&!/fitted to|for torso/i.test(n)?'torso':/\barm|forearm/i.test(n)&&!/for arm/i.test(n)?'arm':/upper leg|thigh/i.test(n)?'thigh':/lower leg|calf|shin/i.test(n)?'calf':/\bleg/i.test(n)?'leg':'extra';};
+  /* hoisted: the reverse-join pass above needs it too, and it was block-scoped to one fallback */
+  const sideOf=n=>{const t=String(n).replace(/[_\-]+/g," ");return /\b(left|l)\b/i.test(t)?-1:/\b(right|r)\b/i.test(t)?1:0;};
   /* each piece in the figure's frame, not yet slid into place */
   const P=pieces.map((p,i)=>{const d=det3(p.M),s=Math.cbrt(Math.abs(d))||1,mx=d<0?-1:1,n=p.v.length/3,v=new Float32Array(p.v.length);
     for(let k=0;k<n;k++){v[k*3]=mx*s*p.v[k*3];v[k*3+1]=s*p.v[k*3+1];v[k*3+2]=s*p.v[k*3+2];}
@@ -10040,20 +10042,91 @@ function spcAssemble(pieces){
       const d=e[4]/e[0],pts=[];
       for(let k=0;k<nv;k++){const x=p.v[k*3],y=p.v[k*3+1],z=p.v[k*3+2],tt=x*ax+y*ay+z*az;
         if(tt-d>0.35&&tt-d<9)pts.push([x,y,z,tt]);}
-      if(pts.length<24||pts.length>6000)continue;
-      let cx=0,cy=0,cz=0;for(const q of pts){cx+=q[0];cy+=q[1];cz+=q[2];}
-      cx/=pts.length;cy/=pts.length;cz/=pts.length;
-      const rr=[];let hi=-Infinity;
-      for(const q of pts){const tc=(q[0]-cx)*ax+(q[1]-cy)*ay+(q[2]-cz)*az;
-        rr.push(Math.hypot(q[0]-cx-tc*ax,q[1]-cy-tc*ay,q[2]-cz-tc*az));if(q[3]>hi)hi=q[3];}
-      rr.sort((u,v)=>u-v);
-      const med=rr[rr.length>>1],p90=rr[Math.min(rr.length-1,Math.floor(rr.length*0.9))];
+      if(pts.length<24||pts.length>60000)continue;
+      let hi=-Infinity;for(const q of pts)if(q[3]>hi)hi=q[3];
+      if(hi-d<1.8)continue;
+      /* Measure at the tip, not over everything beyond the face. A thigh's hip face carries a broad boss
+         as well as its peg, and averaging the lot read 4-8 mm where the peg is 2.27. Only the peg reaches
+         the far end, so fix the axis on the tip slab and walk back while the radius holds. */
+      const mk=(px,py,pz,r,t0,t1)=>{const cp=px*ax+py*ay+pz*az;
+        return {peg:true,ax:[ax,ay,az],c:[px-cp*ax,py-cp*ay,pz-cp*az],r,t0:Math.min(t0,t1),t1:Math.max(t0,t1),
+                area:2*Math.PI*r*Math.abs(t1-t0),
+                mid:[px-cp*ax+ax*(t0+t1)/2,py-cp*ay+ay*(t0+t1)/2,pz-cp*az+az*(t0+t1)/2]};};
+      const radAt=(set,cx,cy,cz)=>{const r=set.map(q=>{const tc=(q[0]-cx)*ax+(q[1]-cy)*ay+(q[2]-cz)*az;
+          return Math.hypot(q[0]-cx-tc*ax,q[1]-cy-tc*ay,q[2]-cz-tc*az);}).sort((u,v)=>u-v);
+        return [r[r.length>>1],r[Math.min(r.length-1,Math.floor(r.length*0.9))]];};
+      /* Offer both readings and let the fit choose. Measured over everything beyond the face, a short
+         clean peg (a shoulder) comes out right, but a thigh's hip peg does not, because its face carries
+         a broad boss too and the average read 4-8 mm against a true 2.27. Measured at the tip the thigh
+         is right and the shoulder drifts. Neither reading is right for both, so emit each as a candidate. */
+      {let ax0=0,ay0=0,az0=0;for(const q of pts){ax0+=q[0];ay0+=q[1];az0+=q[2];}
+       ax0/=pts.length;ay0/=pts.length;az0/=pts.length;
+       const rw=radAt(pts,ax0,ay0,az0);
+       if(rw[0]>=1.4&&rw[0]<=3.6&&rw[1]<=rw[0]*1.35+0.25&&hi-d>=1.8)out.push(mk(ax0,ay0,az0,rw[0],d,hi));}
+      const tipS=pts.filter(q=>q[3]>hi-0.6);if(tipS.length<12)continue;
+      let cx=0,cy=0,cz=0;for(const q of tipS){cx+=q[0];cy+=q[1];cz+=q[2];}
+      cx/=tipS.length;cy/=tipS.length;cz/=tipS.length;
+      const r0=radAt(tipS,cx,cy,cz),med=r0[0];
       if(!(med>=1.4&&med<=3.6))continue;
-      if(p90>med*1.35+0.25)continue; /* a round peg, not a lump: the far points sit on the same radius */
-      const t0=d,t1=hi;if(t1-t0<1.8)continue;
-      const cp=cx*ax+cy*ay+cz*az;
-      out.push({peg:true,ax:[ax,ay,az],c:[cx-cp*ax,cy-cp*ay,cz-cp*az],r:med,t0:Math.min(t0,t1),t1:Math.max(t0,t1),
-                area:2*Math.PI*med*Math.abs(t1-t0),mid:[cx-cp*ax+ax*(t0+t1)/2,cy-cp*ay+ay*(t0+t1)/2,cz-cp*az+az*(t0+t1)/2]});}
+      if(r0[1]>med*1.35+0.25)continue;
+      let base=hi-0.6;
+      for(let bq=hi-0.6;bq>=d+0.35;bq-=0.3){
+        const sl=pts.filter(q=>q[3]>=bq-0.3&&q[3]<bq+0.3);if(sl.length<8)break;
+        const rs=radAt(sl,cx,cy,cz);if(rs[0]>med*1.25+0.25||rs[1]>med*1.45+0.30)break;base=bq-0.3;}
+      const t0=Math.max(d,base),t1=hi;if(t1-t0<1.8)continue;
+      out.push(mk(cx,cy,cz,med,t0,t1));}
+    return out;}
+  /* A socket found by the face it opens in. The mirror of faceCyl, and needed for the same reason:
+     cylinders() misses real ones. Robin's thighs and rigid legs each take a hip rod 25.3 mm long off
+     its torso, yet the search offered only spurious pegs of r3.0-3.2 and never the hole. A socket's
+     mouth is a round hole in the flat mating face, so it is a boundary loop of that face's own
+     triangles -- the rim is right there to be measured. */
+  function faceBore(p){
+    const B=new Map();
+    for(let t=0;t<p.nf;t++){const nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2],a=p.ar[t];
+      const d=nx*p.c[t*3]+ny*p.c[t*3+1]+nz*p.c[t*3+2];
+      const k=((nx*25|0)*250000)+((ny*25|0)*2500)+((nz*25|0)*50)+((d*2)|0),e=B.get(k);
+      if(e){e.a+=a;e.x+=a*nx;e.y+=a*ny;e.z+=a*nz;e.d+=a*d;e.t.push(t);}else B.set(k,{a,x:a*nx,y:a*ny,z:a*nz,d:a*d,t:[t]});}
+    /* weld by position: an unwelded mesh makes every edge a boundary and the loops meaningless */
+    const nv=p.v.length/3,W=new Int32Array(nv),seen=new Map();
+    for(let k=0;k<nv;k++){const key=(Math.round(p.v[k*3]*1e4))+","+(Math.round(p.v[k*3+1]*1e4))+","+(Math.round(p.v[k*3+2]*1e4));
+      const w=seen.get(key);if(w===undefined){seen.set(key,k);W[k]=k;}else W[k]=w;}
+    const out=[];
+    for(const e of [...B.values()].sort((u,v)=>v.a-u.a).slice(0,3)){
+      if(e.a<20||e.t.length<8)continue;
+      let ax=e.x/e.a,ay=e.y/e.a,az=e.z/e.a;const L=Math.hypot(ax,ay,az)||1;ax/=L;ay/=L;az/=L;
+      const d=e.d/e.a,E=new Map();
+      for(const t of e.t){const a=W[p.f[t*3]],b=W[p.f[t*3+1]],c2=W[p.f[t*3+2]];
+        for(const pr of [[a,b],[b,c2],[c2,a]]){const k=pr[0]<pr[1]?pr[0]+"_"+pr[1]:pr[1]+"_"+pr[0];E.set(k,(E.get(k)||0)+1);}}
+      const adj=new Map();let nb=0;
+      for(const [k,n] of E){if(n!==1)continue;nb++;const i=k.indexOf("_"),u=+k.slice(0,i),w=+k.slice(i+1);
+        if(!adj.has(u))adj.set(u,[]);if(!adj.has(w))adj.set(w,[]);adj.get(u).push(w);adj.get(w).push(u);}
+      if(!nb||nb>E.size*0.6)continue; /* not welded, or not a surface: the loops would be noise */
+      const done=new Set(),loops=[];
+      for(const st of adj.keys()){if(done.has(st))continue;
+        const loop=[];let cur=st,prev=-1;
+        for(let g=0;g<20000;g++){loop.push(cur);done.add(cur);
+          const nxt=(adj.get(cur)||[]).find(z=>z!==prev&&!done.has(z));
+          if(nxt===undefined)break;prev=cur;cur=nxt;}
+        if(loop.length>=8)loops.push(loop);}
+      if(loops.length<2)continue; /* no hole in this face, only its outline */
+      const ext=lp=>{let lo=Infinity,hi=-Infinity;for(const k of lp){const q=p.v[k*3]*ax+p.v[k*3+1]*ay+p.v[k*3+2]*az;if(q<lo)lo=q;if(q>hi)hi=q;}
+        let x=0,y=0,z=0;for(const k of lp){x+=p.v[k*3];y+=p.v[k*3+1];z+=p.v[k*3+2];}
+        const m=lp.length;x/=m;y/=m;z/=m;const rs=lp.map(k=>{const dx=p.v[k*3]-x,dy=p.v[k*3+1]-y,dz=p.v[k*3+2]-z,tt=dx*ax+dy*ay+dz*az;
+          return Math.hypot(dx-tt*ax,dy-tt*ay,dz-tt*az);});
+        const mu=rs.reduce((u,v)=>u+v,0)/rs.length;
+        return {c:[x,y,z],r:mu,sd:Math.sqrt(rs.reduce((u,v)=>u+(v-mu)*(v-mu),0)/rs.length)};};
+      const info=loops.map(ext),big=info.reduce((u,v)=>v.r>u.r?v:u);
+      for(const q of info){
+        if(q===big||!(q.r>=1.2&&q.r<=3.6)||q.sd>q.r*0.12)continue; /* round, and a hole rather than the outline */
+        let dep=0;for(let k=0;k<nv;k++){const tt=p.v[k*3]*ax+p.v[k*3+1]*ay+p.v[k*3+2]*az,b2=d-tt;
+          if(b2<=0.3||b2>14)continue;
+          const dx=p.v[k*3]-q.c[0],dy=p.v[k*3+1]-q.c[1],dz=p.v[k*3+2]-q.c[2],tc=dx*ax+dy*ay+dz*az;
+          if(Math.hypot(dx-tc*ax,dy-tc*ay,dz-tc*az)<=q.r*1.25&&b2>dep)dep=b2;}
+        if(dep<1.5)continue;
+        const cp=q.c[0]*ax+q.c[1]*ay+q.c[2]*az,t0=d-dep,t1=d;
+        out.push({peg:false,ax:[ax,ay,az],c:[q.c[0]-cp*ax,q.c[1]-cp*ay,q.c[2]-cp*az],r:q.r,t0,t1,
+                  area:2*Math.PI*q.r*dep,mid:[q.c[0]-cp*ax+ax*(t0+t1)/2,q.c[1]-cp*ay+ay*(t0+t1)/2,q.c[2]-cp*az+az*(t0+t1)/2]});}}
     return out;}
   const cylX=new Map(),getX=p=>{if(!cylX.has(p)){
     const run=ax=>{let c=cylinders(p,ax,1.0,3.2);if(!c.some(q=>q.peg&&q.r>=1.5)&&p.nf<40000){c=c.concat(cylinders(p,ax,1.0,3.2,null,true));p.coarse=true;}return c;};
@@ -10063,7 +10136,7 @@ function spcAssemble(pieces){
     let c=run(X);const tried=[X];
     if(!best(c))for(const a of axisCands(p).concat([[0,1,0],[0,0,1]])){
       if(tried.some(t=>sameAx(t,a)))continue;tried.push(a);c=c.concat(run(a));}
-    c=c.concat(faceCyl(p)); /* always, not only when nothing else was found: the left arm DID yield a peg, a spurious r1.60, which hid the real r2.50 standing on its shoulder face */
+    c=c.concat(faceCyl(p),faceBore(p)); /* always, not only when nothing else was found: the left arm DID yield a peg, a spurious r1.60, which hid the real r2.50 standing on its shoulder face */
     cylX.set(p,c);}return cylX.get(p);};
   const root=torsos.slice().sort((a,b)=>a.name.length-b.name.length||a.i-b.i)[0];root.t=[0,0,0];
   const variantOf=new Array(N).fill(-1);
@@ -10081,6 +10154,72 @@ function spcAssemble(pieces){
     const ins=Math.min(L,blind?depth-0.3:L),tip=mouth+dir*ins+off,tipNow=dir>0?peg.t1:peg.t0;place(p,par,peg,bore,tip-tipNow);return {dir,L,depth,blind};};
   const fit=(peg,bore)=>{const g=bore.r-peg.r;return g>-0.08&&g<0.4;};
 
+  /* One hole, one limb. Nothing stopped a body connector being handed out twice, and on Robin a single
+     spurious bore took the right thigh, the left arm AND the right rigid leg, which is what put pieces
+     in each other's places. Keyed by direction as well, because a hip rod really does serve both legs,
+     one at each end. */
+  const useMap=new Map();
+  /* A rigid leg and the thigh of its own side are alternates -- you print one or the other -- so they
+     share a hip joint legitimately, and locking the second out of it pushed Big Bear's rigid legs onto
+     a looser r2.81 into r3.10 while their thighs had the real r2.49 into r2.57. Everything else is one
+     piece per hole per direction. */
+  const altPair=(x,y)=>(x==='leg'&&(y==='thigh'||y==='calf'))||(y==='leg'&&(x==='thigh'||x==='calf'));
+  const taken=(c,d,q)=>{const u=useMap.get(c);if(!u)return false;
+    const sq=q?sideOf(q.name):0;
+    return u.some(e=>e.dir===d&&!(q&&altPair(e.role,q.role)&&e.side===sq));};
+  const take=(c,d,q)=>{let u=useMap.get(c);if(!u)useMap.set(c,u=[]);u.push({dir:d,role:q?q.role:'',side:q?sideOf(q.name):0});};
+  /* The join read from the other side: the body carries the peg and the limb the socket. Robin is parted
+     out that way -- its torso has a shoulder peg r1.47 x 3.5 on each side and a hip rod r1.48 x 25.3
+     through both hips, and not one of its limbs has a peg at all -- and so is any figure cut before pegs
+     moved to the limbs. */
+  const seatRevAt=(p,par,bore,peg,dpIn)=>{
+    const dp=dpIn||pegDir(par,peg),offPar=par.t[0]*peg.ax[0]+par.t[1]*peg.ax[1]+par.t[2]*peg.ax[2];
+    const tip=(dp>0?peg.t1:peg.t0)+offPar,L=peg.t1-peg.t0;
+    const mouth=dp>0?bore.t0:bore.t1,far=dp>0?bore.t1:bore.t0;
+    const blind=capped(p,bore,far,dp),depth=Math.abs(far-mouth);
+    const ins=Math.min(L,blind?Math.max(depth-0.3,0.5):depth);
+    place(p,par,bore,peg,tip-dp*ins-mouth);return {dir:dp,L,depth,blind};};
+
+  /* The join the other way round: a limb whose own socket goes onto a peg standing on the body. */
+  const revPass=(only)=>{
+  for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;if(only&&!p.prefRev)continue;
+    const bores=getX(p).filter(c=>!c.peg&&c.r>=1.2).sort((a,b)=>b.area-a.area);
+    if(!bores.length)continue;
+    const sp=sideOf(p.name)||1;
+    let why2="";
+    for(const b of bores){
+      /* Two limbs share a body connector only when it really is a rod through the body. A single
+         shoulder peg is not, and letting both arms key off it by side put them both on the same peg. */
+      const gs=rp.filter(g=>fit(g,b)&&!taken(g,(g.t1-g.t0)>=12?sp:0,p));
+      if(!gs.length){why2=why2||p.name+": no peg on the body fits its socket (socket r "+b.r.toFixed(2)+")";continue;}
+      gs.sort((u,v)=>v.area-u.area);
+      const g=gs[0];
+      /* which way the peg goes in: out through the socket's open end. A blind socket says so itself; a
+         socket bored straight through does not, so take the seating that leaves the limb outside the
+         body rather than buried in it. */
+      const cT=capped(p,b,b.t1,1),cB=capped(p,b,b.t0,-1);
+      let dp=cT&&!cB?1:cB&&!cT?-1:0;
+      if(!dp){pegDir(p,b);pegDir(root,g);let far=-Infinity;for(const d of [1,-1]){ /* pegDir fills in p.cen, which this needs and nothing else had computed */
+        const save=p.t;p.t=null;seatRevAt(p,root,b,g,d);
+        const q=[p.cen[0]+p.t[0]-root.cen[0]-root.t[0],p.cen[1]+p.t[1]-root.cen[1]-root.t[1],p.cen[2]+p.t[2]-root.cen[2]-root.t[2]];
+        const L=Math.hypot(q[0],q[1],q[2]);p.t=save;if(L>far){far=L;dp=d;}}}
+      const r=seatRevAt(p,root,b,g,dp);take(g,(g.t1-g.t0)>=12?sp:0,p);p.side=-dp;p.peg=g;
+      notes.push(`${p.name}: socket r ${b.r.toFixed(2)} onto the body's peg r ${g.r.toFixed(2)}, ${p.side>0?'+x':'-x'} side`);
+      break;}
+    if(!p.t&&why2)notes.push(why2);}};
+  /* Which way round each joint is built. Not the figure: Robin is mixed -- a shoulder peg on the torso
+     into a socket in each arm, but a peg on each leg into a bore through the crotch, the modern way. A
+     whole-figure vote got its hips wrong for that reason, and reading the longest connector got the
+     right answer for the wrong one (what looked like a hip rod 25.3 mm long is its two shoulder pegs,
+     coaxial across the body, read as one). So score both ways per limb and lead with the better fit:
+     the gap a real joint leaves is small and deliberate, about 0.15 mm, and noise does not land there. */
+  for(const p of P){if(!/arm|thigh|leg/.test(p.role))continue;const cs=getX(p);
+    let bf=Infinity,br=Infinity;
+    for(const c of cs)if(c.peg&&c.r>=1.5)for(const b of rb)if(fit(c,b))bf=Math.min(bf,Math.abs(b.r-c.r-0.15));
+    for(const b2 of cs)if(!b2.peg&&b2.r>=1.2)for(const g of rp)if(fit(g,b2))br=Math.min(br,Math.abs(b2.r-g.r-0.15));
+    p.prefRev=br<bf;}
+  revPass(true);
+
   /* arms and legs: the peg on the limb, across the body */
   for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;
     const pegs=getX(p).filter(c=>c.peg&&c.r>=1.5).sort((a,b)=>b.area-a.area);if(!pegs.length){const all=getX(p);if(typeof window!=="undefined"&&window._spcAsmWide){const w=[];for(const[nm,a]of[["X",[1,0,0]],["Y",[0,1,0]],["Z",[0,0,1]]])for(const c of cylinders(p,a,0.6,6.0))w.push(`${nm} ${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)} area${Math.round(c.area)}`);notes.push(p.name+" WIDE: "+(w.length?w.join(", "):"nothing on any axis 0.6-6.0"));}notes.push(p.name+": no peg found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder along the hip axis at all")+")");continue;}
@@ -10088,29 +10227,36 @@ function spcAssemble(pieces){
        always the largest cylinder found, and taking one candidate and giving up left both arms unplaced while
        the legs went on. A peg that matches no bore is simply not the connector. */
     const hi=c=>c.mid[2]>p.bb[2]+0.55*(p.bb[5]-p.bb[2])?1:0;
-    const ranked=pegs.slice().sort((a,b)=>hi(b)-hi(a)||b.area-a.area);
+    /* A rigid leg uses the same hip joint as the thigh of its own side, being that leg uncut, so once
+       the thigh has gone on prefer the peg nearest the one it used. Without this Big Bear's rigid legs
+       took r2.81 into r3.10 while their thighs took the real r2.49 into r2.57. */
+    const ref=p.role==='leg'?(P.find(q=>q.t&&q.role==='thigh'&&q.peg&&sideOf(q.name)&&sideOf(q.name)===sideOf(p.name))||{}).peg:null;
+    const ranked=pegs.slice().sort((a,b)=>(ref?Math.abs(a.r-ref.r)-Math.abs(b.r-ref.r):0)||hi(b)-hi(a)||b.area-a.area);
     let peg=null,bore=null,dir=0,why="";
     for(const cand of ranked){const d=pegDir(p,cand);
       let bs=rb.filter(b=>fit(cand,b));
       if(!bs.length){why=why||p.name+": no bore of its peg's size in the torso (peg r "+cand.r.toFixed(2)+")";continue;}
-      bs=bs.filter(b=>{const near=d>0?b.t0:b.t1;return !capped(root,b,near,-d);});
+      bs=bs.filter(b=>!taken(b,d,p));
+  if(!bs.length){why=why||p.name+": every bore of its peg's size is already taken by another piece";continue;}
+  bs=bs.filter(b=>{const near=d>0?b.t0:b.t1;return !capped(root,b,near,-d);});
       if(!bs.length){why=why||p.name+": its peg points the wrong way for every bore";continue;}
       bs.sort((a,b)=>p.role==='arm'?b.mid[2]-a.mid[2]:a.mid[2]-b.mid[2]);
       const top=bs[0].mid[2],lvl=bs.filter(b=>Math.abs(b.mid[2]-top)<4);
       lvl.sort((a,b)=>d>0?a.t0-b.t0:b.t1-a.t1); /* travelling +x the limb is on the -x side: the bore whose mouth is furthest -x */
       peg=cand;bore=lvl[0];dir=d;break;}
     if(!peg){notes.push(why||p.name+": no peg of its size matched any bore in the torso");continue;}
-    const r=seat(p,root,peg,bore);p.side=-dir;p.peg=peg;
+    const r=seat(p,root,peg,bore);take(bore,dir,p);p.side=-dir;p.peg=peg;
     notes.push(`${p.name}: peg r ${peg.r.toFixed(2)} into bore r ${bore.r.toFixed(2)}, ${p.side>0?'+x':'-x'} side`);}
+  revPass(false);
   /* a limb read off a coarse mesh sits where its mirror twin on the other side does, when that one was read off a fine mesh */
   for(const p of P){if(!p.t||!p.coarse)continue;const tw=P.find(q=>q!==p&&q.t&&!q.coarse&&q.role===p.role&&q.side===-p.side&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<0.3));
     if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];notes.push(p.name+": placed as the mirror of "+tw.name);}}
   /* a limb that matched no bore, whose opposite number went on: they are the same piece mirrored, so it sits
      where that one does, mirrored in x. Left and right are separate files and need not be identical, so this
      is a placement good enough to paint from, not a claim that the two meshes match. */
-  {const sideOf=n=>{const t=String(n).replace(/[_\-]+/g," ");return /\b(left|l)\b/i.test(t)?-1:/\b(right|r)\b/i.test(t)?1:0;};
+  {
    for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;const sp=sideOf(p.name);if(!sp)continue;
-     const tw=P.find(q=>q.t&&q!==p&&q.role===p.role&&sideOf(q.name)===-sp&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<1.2));
+     const tw=P.find(q=>q.t&&q!==p&&q.role===p.role&&sideOf(q.name)===-sp&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<Math.max(2.5,0.2*(p.bb[3+j]-p.bb[j]))));
      if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];p.side=-tw.side;notes.push(p.name+": matched no bore, placed as the mirror of "+tw.name);}}
    /* a calf whose knee-pin hole was not found, where the rigid leg of its own side went on: that leg is this
       same leg uncut, so the two share a boot. Standing the calf on it is a placement good enough to paint
@@ -10118,7 +10264,27 @@ function spcAssemble(pieces){
    const botC=q=>{const n=q.v.length/3;let lo=Infinity;for(let k=0;k<n;k++)if(q.v[k*3+2]<lo)lo=q.v[k*3+2];
      let x=0,y=0,z=0,m=0;for(let k=0;k<n;k++){const zz=q.v[k*3+2];if(zz>lo+3)continue;x+=q.v[k*3];y+=q.v[k*3+1];z+=zz;m++;}
      return m?[x/m,y/m,z/m]:null;};
-   for(const p of P){if(p.t||p.role!=='calf')continue;const sp=sideOf(p.name);if(!sp)continue;
+   /* A rigid leg that matched nothing hangs off the thigh of its own side. The two share the hip end --
+     a rigid leg is that leg uncut -- and both print with the same face outward, so their largest flat
+     faces lie parallel and a slide is all it takes. The calf/boot fallback the other way up. */
+  function bigFace(p){
+    const B=new Map();
+    for(let t=0;t<p.nf;t++){const nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2],a=p.ar[t];
+      const d=nx*p.c[t*3]+ny*p.c[t*3+1]+nz*p.c[t*3+2];
+      const k=((nx*25|0)*250000)+((ny*25|0)*2500)+((nz*25|0)*50)+((d*2)|0),e=B.get(k);
+      if(e){e.a+=a;e.x+=a*nx;e.y+=a*ny;e.z+=a*nz;e.cx+=a*p.c[t*3];e.cy+=a*p.c[t*3+1];e.cz+=a*p.c[t*3+2];}
+      else B.set(k,{a,x:a*nx,y:a*ny,z:a*nz,cx:a*p.c[t*3],cy:a*p.c[t*3+1],cz:a*p.c[t*3+2]});}
+    let b=null;for(const e of B.values())if(!b||e.a>b.a)b=e;
+    if(!b||b.a<20)return null;
+    const L=Math.hypot(b.x,b.y,b.z)||1;
+    return {n:[b.x/L,b.y/L,b.z/L],a:b.a,c:[b.cx/b.a,b.cy/b.a,b.cz/b.a]};}
+  for(const p of P){if(p.t||p.role!=='leg')continue;const sq=sideOf(p.name);if(!sq)continue;
+    const th=P.find(q=>q.t&&q.role==='thigh'&&sideOf(q.name)===sq);if(!th)continue;
+    const fa=bigFace(p),fb=bigFace(th);if(!fa||!fb)continue;
+    if(fa.n[0]*fb.n[0]+fa.n[1]*fb.n[1]+fa.n[2]*fb.n[2]<0.98)continue;
+    p.t=[fb.c[0]+th.t[0]-fa.c[0],fb.c[1]+th.t[1]-fa.c[1],fb.c[2]+th.t[2]-fa.c[2]];p.side=th.side;
+    notes.push(p.name+": matched no hole, hung on the same hip face as "+th.name);}
+  for(const p of P){if(p.t||p.role!=='calf')continue;const sp=sideOf(p.name);if(!sp)continue;
      const rl=P.find(q=>q.t&&q.role==='leg'&&sideOf(q.name)===sp);if(!rl)continue;
      const a=botC(p),b=botC(rl);if(!a||!b)continue;
      /* Check the two really do share a boot before trusting it. On Big Bear they are the same geometry --
@@ -10364,8 +10530,28 @@ function ready(){
 }
 
 /* ---------- set up target: geometry, viewer, existing paint ---------- */
+/* Piece names are whatever the person who parted the figure out chose. Big Bear says thigh_left,
+   calf_left, leg_left_RIGID; Robin says LegLeft_Upper, LegLeft_Lower, LegLeft_STATIC. Every paint rule
+   and the assembler key on the first vocabulary, so on the second they all missed: an upper leg read as
+   a rigid leg, a lower leg likewise, the rigid-leg rules never fired on STATIC, and no side was read at
+   all, because \bleft\b cannot match inside ArmLeft. Normalise once here and append the standard words,
+   leaving the piece's own name to show in the list. */
+function canonTag(n0){
+  const raw=String(n0);
+  const w=" "+raw.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_\-.]+/g," ").toLowerCase()+" ";
+  const add=[],legish=/\bleg|\bthigh|\bcalf|\bshin/.test(w);
+  if(legish&&/\bupper\b/.test(w)&&!/thigh/.test(w))add.push("thigh");
+  if(legish&&/\blower\b/.test(w)&&!/calf|shin/.test(w))add.push("calf");
+  if(legish&&!add.length&&/\b(static|solid|fused|one ?piece|whole)\b/.test(w)&&!/rigid/.test(w))add.push("rigid");
+  /* test the side against what the reader downstream sees, which splits on underscores only and not on
+     case, so LegLeft still hides its side there even though the camel split above reveals it here */
+  const wr=" "+raw.replace(/[_\-.]+/g," ").toLowerCase()+" ";
+  if(/left/.test(w)&&!/\bleft\b/.test(wr))add.push("left");
+  if(/right/.test(w)&&!/\bright\b/.test(wr))add.push("right");
+  return add.length?raw+" "+add.join(" "):raw;}
 function setupTarget(){
-  const t=S.target; S.parts=t.parts; S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
+  const t=S.target; S.parts=t.parts;
+  for(const p of t.parts){if(p.disp==null){p.disp=p.name;p.name=canonTag(p.name);}} S.project=t.pr&&t.pr.bambu?t.pr:(t.pr||null);
   S.raw=null;S.undo=[];S.selected=-1;q("spcUndo").disabled=true;S.asm=null;
   const nPl=new Set(t.parts.map(p=>p.plate||0)).size;
   S.on=nPl>1?new Set():new Set(t.parts.map((_,i)=>i));S.figPart=-1;S.isolate=-1;
@@ -10456,7 +10642,7 @@ function showViewer(keepView){
     for(let t=0;t<nf;t++)S.vmap[o+t]=g+t; S.vrange.set(pi,[o,o+nf]); o+=nf;});
   S.vpos=pos; S.viewer.setGeometry(pos,keepView); paint();
   const iso=S.isolate!=null&&S.isolate>=0&&vis.length===1?S.isolate:-1;
-  q("spcFocus").innerHTML=`<option value="">${iso>=0?"Show all pieces":"Zoom to piece…"}</option>`+shownParts().map(pi=>`<option value="${pi}"${pi===iso?" selected":""}>${esc(S.parts[pi].name)}</option>`).join("");
+  q("spcFocus").innerHTML=`<option value="">${iso>=0?"Show all pieces":"Zoom to piece…"}</option>`+shownParts().map(pi=>`<option value="${pi}"${pi===iso?" selected":""}>${esc(S.parts[pi].disp||S.parts[pi].name)}</option>`).join("");
 }
 function paint(){ if(!S.viewer||!S.vmap)return;
   const n=S.vmap.length,col=new Uint8Array(n*9);
@@ -10480,7 +10666,7 @@ function renderPieces(){
     keys.map(k=>{const ids=groups.get(k),rest=ids.filter(i=>i!==S.figPart),all=rest.length>0&&rest.every(i=>S.on.has(i));
       /* a plate holding only the whole figure has nothing to color: its box is off and can't be ticked */
       return `<h4><input type="checkbox" data-plate="${k}" ${all?"checked":""} ${rest.length?"":"disabled title=\"Only the whole figure is on this plate — it guides the colors and is never painted\""}>${k?`Plate ${k}`:(keys.length>1?"Off the plates":"Pieces")}</h4>`+
-        ids.map(i=>`<label class="spc-pc${S.on.has(i)?"":" off"}"><input type="checkbox" data-i="${i}" ${S.on.has(i)?"checked":""} ${i===S.figPart?"disabled":""}><span>${esc(S.parts[i].name)}</span><button data-fig="${i}" class="${i===S.figPart?"on":""}" title="This is the one-piece figure the others were cut from">figure</button></label>`).join("");}).join("");
+        ids.map(i=>`<label class="spc-pc${S.on.has(i)?"":" off"}"><input type="checkbox" data-i="${i}" ${S.on.has(i)?"checked":""} ${i===S.figPart?"disabled":""}><span>${esc(S.parts[i].disp||S.parts[i].name)}</span><button data-fig="${i}" class="${i===S.figPart?"on":""}" title="This is the one-piece figure the others were cut from">figure</button></label>`).join("");}).join("");
   box.querySelectorAll("input[data-i]").forEach(c=>c.onchange=()=>{const i=+c.dataset.i;c.checked?S.on.add(i):S.on.delete(i);renderPieces();showViewer();});
   box.querySelectorAll("input[data-plate]").forEach(c=>c.onchange=()=>{groups.get(+c.dataset.plate).forEach(i=>{if(i===S.figPart||(c.checked&&isAux(S.parts[i].name)))return;c.checked?S.on.add(i):S.on.delete(i);});renderPieces();showViewer();});
   box.querySelectorAll("button[data-fig]").forEach(b=>b.onclick=e=>{e.preventDefault();const i=+b.dataset.fig;
