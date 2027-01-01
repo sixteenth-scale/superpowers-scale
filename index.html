@@ -10230,7 +10230,10 @@ function layout(parts){ /* sit each piece on the bed, in rows across a 256 mm pl
 hookDrop("spcDropF","spcFileF",async fs=>{if(!fs[0])return;log("Reading "+fs[0].name+"…");
   try{S.figure=await loadModel(fs[0]);log("");chips();ready();}catch(e){log(e.message,true);}});
 hookDrop("spcDropI","spcFileI",async fs=>{
-  const imgs=fs.filter(f=>/^image\//.test(f.type)), mod=fs.find(f=>/\.(glb|3mf)$/i.test(f.name));
+  /* by name as well as by type: a file dragged from some places arrives with an empty MIME type, and
+     filtering on type alone silently dropped every photo while the drop still looked like it worked */
+  const isImg=f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(f.name);
+  const imgs=fs.filter(isImg), mod=fs.find(f=>/\.(glb|3mf)$/i.test(f.name));
   if(imgs.length)S.images=imgs.slice(0,4);
   if(mod){log("Reading "+mod.name+"…");try{
     if(/\.glb$/i.test(mod.name))S.colored={name:mod.name,sources:await C.readGLB(await mod.arrayBuffer())};
@@ -10328,7 +10331,7 @@ function setupTarget(){
     S.label=Int32Array.from(state,s=>map.get(s));
     sumAreas(); log(`Reopened ${t.name} — ${S.regions.length} filaments already painted. Tick the pieces to tidy and Save: their color edges are redrawn smooth and set on the raised rims; unticked pieces, eyes and pupils go back exactly as painted. Or add art and Color it to start over.`);
     q("spcSave").disabled=false;
-  } else {S.reopen=null;S.regions=[];S.label=null;q("spcSave").disabled=true;log(t.parts.length>1?`${t.parts.length} pieces loaded. If these are parted out, add the whole figure in box 2.`:"");}
+  } else {S.reopen=null;S.regions=[];S.label=null;q("spcSave").disabled=true;log(t.parts.length>1?`${t.parts.length} pieces loaded.`+(t.parts.length>1&&S.figPart<0&&!S.figure?" No whole figure among them, so the pieces will be assembled from their own pegs and sockets. Adding the whole figure in box 2 is more accurate where you have it.":""):"");}
   showViewer(); chips(); renderPieces(); renderRegions(); ready();
   q("spcState").textContent=`${S.nFaces.toLocaleString()} triangles`;
 }
