@@ -636,6 +636,24 @@ async function run(){S.patterned=false;
   /* final colors: follow the photos (Meshy where no photo can see), with color edges on the sculpt's ridges and creases */
   logS("Putting color edges on the sculpted ridges…");await tick();
   await solveLabels(active,hid,photo,L);
+  /* A hidden face takes the color around it (the part-out standard). Four photographs cannot see the
+     inside or the front edge of a leg: measured on Robin's right boot, the faces that came out cream
+     were 92% unseen by any photo, and the few samples they had read the backdrop itself. With no
+     evidence either way the solver keeps whatever the region pass first guessed, and a patch bounded by
+     the sculpt's own panel lines costs almost nothing to hold, so it survives every later cleanup --
+     which is why it looked like a paint fault and answered to none of the paint fixes. Grow the seen
+     color outward into them instead, nearest first. */
+  if(photo&&!S.colored&&!window._spcNoFillUnseen){let filled=0,tot=0;
+    for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];
+      const seen=t=>photo.w[o+t]>0.02,q=[];
+      for(let t=0;t<n;t++){if(hid[o+t]||S.label[o+t]<0)continue;tot++;if(seen(t))q.push(t);}
+      if(!q.length||q.length>=n)continue;
+      const done=new Uint8Array(n);for(const t of q)done[t]=1;
+      for(let h=0;h<q.length;h++){const t=q[h];
+        for(let e=0;e<3;e++){const u=nb[t*3+e];
+          if(u<0||done[u]||hid[o+u]||S.label[o+u]<0||seen(u))continue;
+          done[u]=1;S.label[o+u]=S.label[o+t];filled++;q.push(u);}}}
+    (window._spcDbg=window._spcDbg||{}).fillUnseen=[filled,tot];}
   if(!window._spcNoSmooth){logS("Cleaning up the edges…");await tick();smoothEdges(active,hid);}
   if(!window._spcNoCrease){logS("Setting edges onto the sculpt…");await tick();snapToCreases(active,hid,photo);}
   if(!window._spcNoStrips){logS("Fitting paint to raised strips…");await tick();await fitStrips(active,hid);}
