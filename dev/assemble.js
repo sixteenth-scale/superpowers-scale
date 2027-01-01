@@ -149,7 +149,18 @@ function spcAssemble(pieces){
   {const sideOf=n=>{const t=String(n).replace(/[_\-]+/g," ");return /\b(left|l)\b/i.test(t)?-1:/\b(right|r)\b/i.test(t)?1:0;};
    for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;const sp=sideOf(p.name);if(!sp)continue;
      const tw=P.find(q=>q.t&&q!==p&&q.role===p.role&&sideOf(q.name)===-sp&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<1.2));
-     if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];p.side=-tw.side;notes.push(p.name+": matched no bore, placed as the mirror of "+tw.name);}}}
+     if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];p.side=-tw.side;notes.push(p.name+": matched no bore, placed as the mirror of "+tw.name);}}
+   /* a calf whose knee-pin hole was not found, where the rigid leg of its own side went on: that leg is this
+      same leg uncut, so the two share a boot. Standing the calf on it is a placement good enough to paint
+      from. Without it the calf is dropped from coloring and prints unpainted. */
+   const botC=q=>{const n=q.v.length/3;let lo=Infinity;for(let k=0;k<n;k++)if(q.v[k*3+2]<lo)lo=q.v[k*3+2];
+     let x=0,y=0,z=0,m=0;for(let k=0;k<n;k++){const zz=q.v[k*3+2];if(zz>lo+3)continue;x+=q.v[k*3];y+=q.v[k*3+1];z+=zz;m++;}
+     return m?[x/m,y/m,z/m]:null;};
+   for(const p of P){if(p.t||p.role!=='calf')continue;const sp=sideOf(p.name);if(!sp)continue;
+     const rl=P.find(q=>q.t&&q.role==='leg'&&sideOf(q.name)===sp);if(!rl)continue;
+     const a=botC(p),b=botC(rl);if(!a||!b)continue;
+     p.t=[b[0]+rl.t[0]-a[0],b[1]+rl.t[1]-a[1],b[2]+rl.t[2]-a[2]];p.side=rl.side;
+     notes.push(p.name+": no knee hole found, stood on the boot of "+rl.name);}}
   /* lower legs: the knee pin's hole in the tongue on the pin's hole in the thigh's fork */
   for(const p of P){if(p.t||p.role!=='calf')continue;
     const hs=getX(p).filter(c=>!c.peg&&c.r<1.9).sort((a,b)=>b.mid[2]-a.mid[2]);if(!hs.length){const all=getX(p);notes.push(p.name+": no knee pin hole found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder across the knee at all")+")");continue;}
@@ -183,7 +194,7 @@ function spcAssemble(pieces){
     for(const g of by.values()){if(g.length<2)continue;g.sort((a,b)=>a.name.replace(/\s+\d+$/,'').length-b.name.replace(/\s+\d+$/,'').length||a.i-b.i);for(const q of g.slice(1))variantOf[q.i]=g[0].i;}}
   /* everything else that belongs on the body (a skirt back, a cape): slid to where the most of it lies against the body without sinking in */
   const body=P.filter(p=>p.t&&variantOf[p.i]<0);
-  for(const p of P){if(p.t||p.role!=='extra')continue;if(/whip|weapon|gun|sword|staff|shield|mace|stand|base|accessor|for arm|for hand/i.test(p.name)){notes.push(p.name+": an accessory, not part of the body");continue;}
+  for(const p of P){if(p.t||(p.role!=='extra'&&p.role!=='pin'))continue; /* pins too: before separators were read as spaces a kneepin was 'extra' and got seated here, and naming it correctly must not cost it its place */if(/whip|weapon|gun|sword|staff|shield|mace|stand|base|accessor|for arm|for hand/i.test(p.name)){notes.push(p.name+": an accessory, not part of the body");continue;}
     /* on the torso first (a skirt, a cape), then the head (a helmet): one piece at a time, since a limb at rest may lean into a skirt that was fitted to the torso alone */
     let r=contactFit(p,[root]);if(!r){const h=body.find(q=>q.role==='head');if(h)r=contactFit(p,[h]);}if(r){p.t=r.t;notes.push(`${p.name}: seated in a socket (${r.lock} of the body's ${r.n} socket points filled, ${r.sunk} points sunk in)`);}else notes.push(p.name+": no seat found on the body");}
   /* points spread evenly over a piece's surface (a flat wall is two big triangles: their middles alone would miss it) */
