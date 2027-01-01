@@ -9998,10 +9998,33 @@ function spcAssemble(pieces){
   if(typeof window!=="undefined"&&window._spcAsmAll){for(const p of P){const w=[];
     for(const[nm,a]of[["X",[1,0,0]],["Y",[0,1,0]],["Z",[0,0,1]]])for(const c of cylinders(p,a,0.6,6.0))w.push(`${nm} ${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`);
     notes.push("ALL "+p.name+" ["+p.role+"] "+(w.length?w.join(", "):"nothing"));}}
+  /* Which way to look for a connector. The header above assumes every piece sits in the figure's own
+     orientation, so one search along x found every hip and shoulder. It does not hold: a part-out exports
+     each piece turned for printing, and the proof is in this very file -- the left glove's 4.0 wrist peg
+     reads along z, which is exactly how that glove prints ("peg up, fist down"), while both shoulders and
+     both hips read as nothing at all. A peg always stands square to the flat face it grows out of, so the
+     normals of a piece's big flat faces are where to look, whatever way the piece was turned. */
+  function axisCands(p){
+    const M=new Map();
+    for(let t=0;t<p.nf;t++){let nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2];
+      if(nz<-1e-9||(Math.abs(nz)<=1e-9&&(ny<-1e-9||(Math.abs(ny)<=1e-9&&nx<0)))){nx=-nx;ny=-ny;nz=-nz;} /* one hemisphere: an axis has no sign */
+      const k=((nx*16|0)*1024)+((ny*16|0)*32)+(nz*16|0),e=M.get(k),a=p.ar[t];
+      if(e){e[0]+=a;e[1]+=a*nx;e[2]+=a*ny;e[3]+=a*nz;}else M.set(k,[a,a*nx,a*ny,a*nz]);}
+    return [...M.values()].filter(e=>e[0]>=4).sort((a,b)=>b[0]-a[0]).slice(0,5)
+      .map(e=>{const l=Math.hypot(e[1],e[2],e[3])||1;return [e[1]/l,e[2]/l,e[3]/l];});}
+  const sameAx=(a,b)=>Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])>0.985;
   const torsos=P.filter(p=>p.role==='torso');if(!torsos.length){return {ok:false,notes:["no piece is named as the torso"]};}
   /* the same part of the body twice (a second torso, an arm with another hand): the plainest name is the one the figure is read from */
   const X=[1,0,0];
-  const cylX=new Map(),getX=p=>{if(!cylX.has(p)){let c=cylinders(p,X,1.0,3.2);if(!c.some(q=>q.peg&&q.r>=1.5)&&p.nf<40000){c=c.concat(cylinders(p,X,1.0,3.2,null,true));p.coarse=true;}cylX.set(p,c);}return cylX.get(p);};
+  const cylX=new Map(),getX=p=>{if(!cylX.has(p)){
+    const run=ax=>{let c=cylinders(p,ax,1.0,3.2);if(!c.some(q=>q.peg&&q.r>=1.5)&&p.nf<40000){c=c.concat(cylinders(p,ax,1.0,3.2,null,true));p.coarse=true;}return c;};
+    const best=q=>q.filter(z=>z.peg&&z.r>=1.5).reduce((m,z)=>Math.max(m,z.area),0);
+    /* keep what every axis found, never the winner alone: the body's sockets read along x while its neck peg
+       reads up z, and choosing one axis for the whole piece lost the sockets and with them every limb. */
+    let c=run(X);const tried=[X];
+    if(!best(c))for(const a of axisCands(p).concat([[0,1,0],[0,0,1]])){
+      if(tried.some(t=>sameAx(t,a)))continue;tried.push(a);c=c.concat(run(a));}
+    cylX.set(p,c);}return cylX.get(p);};
   const root=torsos.slice().sort((a,b)=>a.name.length-b.name.length||a.i-b.i)[0];root.t=[0,0,0];
   const variantOf=new Array(N).fill(-1);
   for(const q of torsos){if(q===root)continue;q.t=[0,0,0];variantOf[q.i]=root.i; /* both are centered on their own middle, and are the same shape but for a detail */
@@ -10021,21 +10044,34 @@ function spcAssemble(pieces){
   /* arms and legs: the peg on the limb, across the body */
   for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;
     const pegs=getX(p).filter(c=>c.peg&&c.r>=1.5).sort((a,b)=>b.area-a.area);if(!pegs.length){const all=getX(p);if(typeof window!=="undefined"&&window._spcAsmWide){const w=[];for(const[nm,a]of[["X",[1,0,0]],["Y",[0,1,0]],["Z",[0,0,1]]])for(const c of cylinders(p,a,0.6,6.0))w.push(`${nm} ${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)} area${Math.round(c.area)}`);notes.push(p.name+" WIDE: "+(w.length?w.join(", "):"nothing on any axis 0.6-6.0"));}notes.push(p.name+": no peg found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder along the hip axis at all")+")");continue;}
-    /* the limb's own peg is at its top */
-    const peg=pegs.filter(c=>c.mid[2]>p.bb[2]+0.55*(p.bb[5]-p.bb[2]))[0]||pegs[0],dir=pegDir(p,peg);
-    let bores=rb.filter(b=>fit(peg,b));if(!bores.length){notes.push(p.name+": no bore of its peg's size in the torso (peg r "+peg.r.toFixed(2)+")");continue;}
-    /* arms take the highest such bore, legs the lowest; a bore that is blind opens to one side only */
-    bores=bores.filter(b=>{const far=dir>0?b.t1:b.t0,near=dir>0?b.t0:b.t1;return !capped(root,b,near,-dir);});
-    if(!bores.length){notes.push(p.name+": its peg points the wrong way for every bore");continue;}
-    /* a bore on this limb's own side: the mouth the peg enters is the one further out */
-    bores.sort((a,b)=>p.role==='arm'?b.mid[2]-a.mid[2]:a.mid[2]-b.mid[2]);
-    const top=bores[0].mid[2],lvl=bores.filter(b=>Math.abs(b.mid[2]-top)<4);
-    lvl.sort((a,b)=>dir>0?a.t0-b.t0:b.t1-a.t1); /* travelling +x the limb is on the -x side: the bore whose mouth is furthest -x */
-    const bore=lvl[0],r=seat(p,root,peg,bore);p.side=-dir;p.peg=peg;
+    /* Try every peg the piece has, not just its biggest: on an arm turned for printing the shoulder peg is not
+       always the largest cylinder found, and taking one candidate and giving up left both arms unplaced while
+       the legs went on. A peg that matches no bore is simply not the connector. */
+    const hi=c=>c.mid[2]>p.bb[2]+0.55*(p.bb[5]-p.bb[2])?1:0;
+    const ranked=pegs.slice().sort((a,b)=>hi(b)-hi(a)||b.area-a.area);
+    let peg=null,bore=null,dir=0,why="";
+    for(const cand of ranked){const d=pegDir(p,cand);
+      let bs=rb.filter(b=>fit(cand,b));
+      if(!bs.length){why=why||p.name+": no bore of its peg's size in the torso (peg r "+cand.r.toFixed(2)+")";continue;}
+      bs=bs.filter(b=>{const near=d>0?b.t0:b.t1;return !capped(root,b,near,-d);});
+      if(!bs.length){why=why||p.name+": its peg points the wrong way for every bore";continue;}
+      bs.sort((a,b)=>p.role==='arm'?b.mid[2]-a.mid[2]:a.mid[2]-b.mid[2]);
+      const top=bs[0].mid[2],lvl=bs.filter(b=>Math.abs(b.mid[2]-top)<4);
+      lvl.sort((a,b)=>d>0?a.t0-b.t0:b.t1-a.t1); /* travelling +x the limb is on the -x side: the bore whose mouth is furthest -x */
+      peg=cand;bore=lvl[0];dir=d;break;}
+    if(!peg){notes.push(why||p.name+": no peg of its size matched any bore in the torso");continue;}
+    const r=seat(p,root,peg,bore);p.side=-dir;p.peg=peg;
     notes.push(`${p.name}: peg r ${peg.r.toFixed(2)} into bore r ${bore.r.toFixed(2)}, ${p.side>0?'+x':'-x'} side`);}
   /* a limb read off a coarse mesh sits where its mirror twin on the other side does, when that one was read off a fine mesh */
   for(const p of P){if(!p.t||!p.coarse)continue;const tw=P.find(q=>q!==p&&q.t&&!q.coarse&&q.role===p.role&&q.side===-p.side&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<0.3));
     if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];notes.push(p.name+": placed as the mirror of "+tw.name);}}
+  /* a limb that matched no bore, whose opposite number went on: they are the same piece mirrored, so it sits
+     where that one does, mirrored in x. Left and right are separate files and need not be identical, so this
+     is a placement good enough to paint from, not a claim that the two meshes match. */
+  {const sideOf=n=>{const t=String(n).replace(/[_\-]+/g," ");return /\b(left|l)\b/i.test(t)?-1:/\b(right|r)\b/i.test(t)?1:0;};
+   for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;const sp=sideOf(p.name);if(!sp)continue;
+     const tw=P.find(q=>q.t&&q!==p&&q.role===p.role&&sideOf(q.name)===-sp&&[0,1,2].every(j=>Math.abs((q.bb[3+j]-q.bb[j])-(p.bb[3+j]-p.bb[j]))<1.2));
+     if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];p.side=-tw.side;notes.push(p.name+": matched no bore, placed as the mirror of "+tw.name);}}}
   /* lower legs: the knee pin's hole in the tongue on the pin's hole in the thigh's fork */
   for(const p of P){if(p.t||p.role!=='calf')continue;
     const hs=getX(p).filter(c=>!c.peg&&c.r<1.9).sort((a,b)=>b.mid[2]-a.mid[2]);if(!hs.length){const all=getX(p);notes.push(p.name+": no knee pin hole found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder across the knee at all")+")");continue;}
