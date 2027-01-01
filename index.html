@@ -347,6 +347,10 @@ tr.crown td{color:var(--accent);font-weight:600}
 .spf-ctl select,.spf-ctl input{width:auto!important;max-width:100%}
 .spf-ctl #spfQ{flex:1 1 220px;width:auto!important}
 
+.spc-unsure-hd{margin:.5rem 0 .25rem;font-weight:600;font-size:.82rem;color:#b4540a}
+.spc-unsure-hd small{display:block;font-weight:400;color:#666;margin-top:.12rem}
+#spcUnsure .spc-reg{cursor:pointer}
+
 /*</spc-css>*/
 </style>
 </head>
@@ -582,6 +586,7 @@ tr.crown td{color:var(--accent);font-weight:600}
           <button class="catbtn" id="spcSave" disabled>Save for Bambu Studio</button>
           <button class="catbtn" id="spcClear">Clear</button>
         </div>
+        <div id="spcUnsure" class="spc-regions"></div>
         <div id="spcRoles" class="spc-regions"></div>
         <div id="spcRegions" class="spc-regions"></div>
         <details class="spc-pal">
@@ -11725,7 +11730,9 @@ async function run(){S.patterned=false;
   const noFig=S.noFig?"\nNo one-piece figure was marked, so the pieces could not be placed on the body: each was "+
     "colored from wherever it sits on the plate. Mark the whole figure with the figure tag, or drop it into box 2, "+
     "and run again.":"";
+  const nUns=findUnsure();try{renderUnsure();}catch(e){console.warn(e);}
   logS(`Done — ${S.regions.length} regions on ${new Set(S.regions.map(r=>r.fil)).size} filaments.`+noFig+
+    (nUns?`\n${nUns} area${nUns>1?"s":""} no reference could see — their color is a guess from what surrounds them, listed below so you can set them.`:"")+
     (bad?` ${bad} flagged: no close match on your shelf.`:"")+buy+(flags.length?`\nCheck these pieces, they did not fit the figure cleanly: ${flags.join(", ")}`:""));
 }
 /* hidden surfaces (sockets, cavities, cut faces, joints) take the color of the visible surface they
@@ -15245,8 +15252,81 @@ function matchFilaments(slots){
 }
 
 /* ---------- regions panel ---------- */
+/* ---------- what no reference could see ----------
+   The tool used to paint every face whether or not any reference showed it, and say nothing. On Robin
+   that put the skin of his face down the inside of both legs: four views cannot see into the gap between
+   them, what little those faces sampled was the backdrop, and a shaded gray backdrop sits very close to
+   skin. Measured, they carry a mean weight of 0.041-0.047, against 0.175-0.652 for every area whose color
+   is really there -- an order of magnitude apart, so they are easy to name. Their color is a guess from
+   what surrounds them, which is the right guess to make, and the wrong thing to make silently. */
+function findUnsure(){
+  S.unsure=[];
+  if(!S.photoWt||!S.label||!S.area||!S.on)return 0;
+  const W=S.photoWt,CUT=+(window._spcUnsureW||0.12),MIN=+(window._spcUnsureA||3);
+  for(const pi of [...S.on]){
+    if(pi===S.figPart||!S.parts[pi]||!S.parts[pi].m)continue;
+    let ar;try{sculptAreaAt(S.offs[pi]);ar=S.areaC[pi];}catch(e){continue;}
+    if(!ar)continue;
+    const o=S.offs[pi],acc=new Map();
+    for(let t=0;t<ar.length;t++){const i=o+t;if(S.label[i]<0)continue;
+      let e=acc.get(ar[t]);if(!e)acc.set(ar[t],e=[0,0,t]);
+      e[0]+=S.area[i]||0;e[1]+=(W[i]||0)*(S.area[i]||0);}
+    const flag=new Map();
+    for(const [id,e] of acc){if(e[0]<MIN)continue;
+      const mw=e[1]/e[0];if(mw<CUT)flag.set(id,{pi,id,face:o+e[2],area:e[0],w:mw,near:-1});}
+    if(!flag.size)continue;
+    /* What is confidently painted around each one. Putting every disagreeing area back to its
+       surroundings in one go was tried and measured worse -- the right boot went from 79% green to 74%,
+       because many of the wrong patches have no confident neighbour to learn from and so never appear
+       here, while good areas did get flipped. So this ranks the list and never repaints on its own.
+       A guess that disagrees with its own surroundings is
+       the one worth a look: that is the skin down the inside of a green leg, while a green guess ringed
+       by green is almost certainly right and should not cost anyone a click. */
+    const nb=S.nb[pi],nearAcc=new Map();
+    for(let t=0;t<ar.length;t++){const id=ar[t];if(!flag.has(id))continue;
+      for(let e2=0;e2<3;e2++){const u=nb[t*3+e2];if(u<0||ar[u]===id)continue;
+        const j=o+u,L=S.label[j];if(L<0||(W[j]||0)<0.30)continue;
+        let m=nearAcc.get(id);if(!m)nearAcc.set(id,m=new Map());
+        m.set(L,(m.get(L)||0)+(S.area[j]||0));}}
+    for(const [id,u] of flag){const m=nearAcc.get(id);
+      if(m){let bL=-1,bA=0;for(const [L,a] of m)if(a>bA){bA=a;bL=L;}u.near=bL;}
+      S.unsure.push(u);}
+  }
+  const dis=u=>u.near>=0&&u.near!==S.label[u.face]?1:0;
+  S.unsure.sort((a,b)=>dis(b)-dis(a)||b.area-a.area);
+  return S.unsure.length;
+}
+function renderUnsure(){
+  const box=q("spcUnsure");if(!box)return;
+  const U=S.unsure||[];
+  if(!U.length){box.innerHTML="";return;}
+  const tot=U.reduce((a,u)=>a+u.area,0);
+  const odd=U.filter(u=>u.near>=0&&u.near!==S.label[u.face]);
+  const oddA=odd.reduce((a,u)=>a+u.area,0);
+  box.innerHTML=`<div class="spc-unsure-hd">${U.length} area${U.length>1?"s":""} no reference could see`+
+    ` · ${tot.toFixed(0)} mm²<small>Their color is a guess from what surrounds them. Click one to set it`+
+    (odd.length?`. ${odd.length} of them (${oddA.toFixed(0)} mm²) disagree with the color around them and are listed first.`:".")+
+    `</small></div>`+
+    U.slice(0,60).map((u,k)=>{const L=S.label[u.face],r=S.regions[L],hex=r?C.rgb2hex(r.rgb):"#888",
+      fil=r&&C.PAL[r.fil]?C.PAL[r.fil]:null;
+      const nr=u.near>=0&&u.near!==L?S.regions[u.near]:null;
+      return `<div class="spc-reg${nr?" warn":""}" data-u="${k}"><i style="background:${hex}" title="guessed"></i>`+
+        (nr?`<i style="background:${C.rgb2hex(nr.rgb)}" title="the color around it"></i>`:"")+
+        `<i style="background:${fil?fil.hex:"#ccc"}" title="${fil?esc(fil.color||""):"no filament"}"></i>`+
+        `<span>${esc((S.parts[u.pi].disp||S.parts[u.pi].name).replace(/\.(stl|3mf|obj)$/i,""))}</span>`+
+        `<small>${u.area.toFixed(1)} mm² · ${nr?"disagrees with the color around it":"matches what is around it"}</small></div>`;}).join("");
+
+  box.querySelectorAll("[data-u]").forEach(el=>el.onclick=()=>{
+    const u=S.unsure[+el.dataset.u];if(!u)return;
+    S.mode="sel";S.pickKind="area";
+    const mb=q("spcModeSel"),mp=q("spcModePaint");
+    if(mb&&mp){mb.setAttribute("aria-pressed","true");mp.setAttribute("aria-pressed","false");}
+    if(S.isolate>=0&&S.isolate!==u.pi){S.isolate=-1;const f=q("spcFocus");if(f)f.value="";}
+    pickArea(u.face,null);});
+}
 function renderRegions(){
   if(typeof renderRoles==="function")renderRoles();
+  renderUnsure();
   const box=q("spcRegions");
   if(!S.regions.length||!S.label){box.innerHTML="";return;}
   /* the filaments on the figure, for the choice of support filament */

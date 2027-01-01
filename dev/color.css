@@ -88,3 +88,7 @@
 .spf-match{color:#1d7a3a}.spf-close{color:#5f7a1d}.spf-rough{color:#a8641a}.spf-far{color:var(--accent)}
 .spf-ctl select,.spf-ctl input{width:auto!important;max-width:100%}
 .spf-ctl #spfQ{flex:1 1 220px;width:auto!important}
+
+.spc-unsure-hd{margin:.5rem 0 .25rem;font-weight:600;font-size:.82rem;color:#b4540a}
+.spc-unsure-hd small{display:block;font-weight:400;color:#666;margin-top:.12rem}
+#spcUnsure .spc-reg{cursor:pointer}
