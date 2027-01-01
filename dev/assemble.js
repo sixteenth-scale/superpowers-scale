@@ -471,6 +471,52 @@ function spcAssemble(pieces){
     if(best.s[3]<8)return null;
     return {t:best.t,touch:best.s[1],sunk:best.s[2],lock:best.s[3],n:np};}
 
+  /* Check the figure that came out, not only that each piece found a joint. Connector matching can
+     report a tidy join for every limb and still produce a heap: on Robin it put both arms on the same
+     side of the body, the calves inside the thighs, and the rigid legs up in the chest. A body has a
+     shape, so test the shape. */
+  const wbox=p=>[p.bb[0]+p.t[0],p.bb[1]+p.t[1],p.bb[2]+p.t[2],p.bb[3]+p.t[0],p.bb[4]+p.t[1],p.bb[5]+p.t[2]];
+  const faults=()=>{
+    if(!root.t)return ["the body was never placed"];
+    const f=[],pl=P.filter(q=>q.t&&/arm|thigh|calf|leg|head/.test(q.role));
+    const R=wbox(root),cx=(R[0]+R[3])/2,mid=(R[2]+R[5])/2;
+    const pick=(role,sd)=>pl.find(q=>q.role===role&&sideOf(q.name)===sd);
+    for(const role of ["arm","thigh","calf","leg"]){const L=pick(role,-1),G=pick(role,1);
+      if(L&&G){const a=wbox(L),b=wbox(G);
+        if(((a[0]+a[3])/2-cx)*((b[0]+b[3])/2-cx)>=0)f.push("both "+role+"s ended up the same side of the body");}}
+    for(const q of pl){const w=wbox(q);
+      if(q.role==="head"&&w[2]<mid)f.push("the head ended up below the middle of the body");
+      if(q.role==="calf"){const th=pl.find(u=>u.role==="thigh"&&sideOf(u.name)===sideOf(q.name));
+        if(th&&w[5]>wbox(th)[5]-1)f.push(q.name+" is not below its thigh");}
+      /* a rigid leg reaches the hip by design, so measure it against its own thigh -- it is that thigh
+         and calf in one piece, so the two should top out together -- and not against the body's middle */
+      if(q.role==="leg"){const th=pl.find(u=>u.role==="thigh"&&sideOf(u.name)===sideOf(q.name));
+        if(th&&Math.abs(w[5]-wbox(th)[5])>0.25*(w[5]-w[2]))f.push(q.name+" does not top out with its thigh");
+        else if(!th&&w[5]>mid)f.push(q.name+" reaches up into the body");}}
+    return f;};
+  /* Laying a figure out from its own proportions. Less exact than a real joint and quite exact enough
+     to paint from: what the photos need is each piece in its own place on the body, not a press fit. */
+  const anatomy=()=>{
+    const H=q=>q.bb[5]-q.bb[2],Wd=q=>q.bb[3]-q.bb[0];
+    const lay=(q,x,y,top)=>{q.t=[x-(q.bb[0]+q.bb[3])/2,y-(q.bb[1]+q.bb[4])/2,top-q.bb[5]];};
+    const sgn=q=>sideOf(q.name)===-1?1:sideOf(q.name)===1?-1:0; /* left goes +x, as a good join puts it */
+    for(const q of P)if(q!==root&&/arm|thigh|calf|leg|head|pin/.test(q.role))q.t=null;
+    root.t=[0,0,0];
+    const R=wbox(root),cx=(R[0]+R[3])/2,cy=(R[1]+R[4])/2,W=R[3]-R[0];
+    for(const q of P)if(q.role==="head")lay(q,cx,cy,R[5]+0.88*H(q));
+    for(const q of P)if(q.role==="arm"){const sd=sgn(q)||1;lay(q,cx+sd*(W/2+Wd(q)*0.40),cy,R[5]-0.06*H(q));q.side=sd;}
+    const tb={};
+    for(const q of P)if(q.role==="thigh"){const sd=sgn(q)||1;lay(q,cx+sd*W*0.26,cy,R[2]+0.30*H(q));q.side=sd;tb[sd]=q.bb[2]+q.t[2];}
+    for(const q of P)if(q.role==="calf"){const sd=sgn(q)||1;
+      lay(q,cx+sd*W*0.26,cy,(tb[sd]!==undefined?tb[sd]:R[2]-0.7*(R[5]-R[2]))+0.22*H(q));q.side=sd;}
+    for(const q of P)if(q.role==="leg"){const sd=sgn(q)||1;lay(q,cx+sd*W*0.26,cy,R[2]+0.30*H(q));q.side=sd;}
+    let alt=1;for(const q of P)if(q.role==="pin"){const sd=alt;alt=-alt;
+      lay(q,cx+sd*W*0.26,cy,(tb[sd]!==undefined?tb[sd]:R[2])+H(q)/2);}
+  };
+  {const f=faults();
+   if(f.length){notes.push("the joints did not make a figure ("+f.slice(0,3).join("; ")+"), so the pieces were laid out by the body's own proportions instead");
+     anatomy();
+     const g=faults();if(g.length)notes.push("even laid out by proportion: "+g.slice(0,3).join("; "));}}
   /* feet on the floor, the body centered */
   const placed=P.map(p=>!!p.t),core=P.filter(p=>p.t&&variantOf[p.i]<0);
   const need=['head','arm'];const have=r=>core.some(p=>p.role===r),legs=core.some(p=>/thigh|leg/.test(p.role));
