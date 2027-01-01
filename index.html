@@ -9995,6 +9995,9 @@ function spcAssemble(pieces){
   const pegDir=(p,cy)=>{if(!p.cen){let x=0,y=0,z=0,w=0;for(let t=0;t<p.nf;t++){const a=p.ar[t];x+=a*p.c[t*3];y+=a*p.c[t*3+1];z+=a*p.c[t*3+2];w+=a;}p.cen=[x/w,y/w,z/w];}
     const a=cy.ax,d=(cy.mid[0]-p.cen[0])*a[0]+(cy.mid[1]-p.cen[1])*a[1]+(cy.mid[2]-p.cen[2])*a[2];return d>=0?1:-1;};
 
+  if(typeof window!=="undefined"&&window._spcAsmAll){for(const p of P){const w=[];
+    for(const[nm,a]of[["X",[1,0,0]],["Y",[0,1,0]],["Z",[0,0,1]]])for(const c of cylinders(p,a,0.6,6.0))w.push(`${nm} ${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`);
+    notes.push("ALL "+p.name+" ["+p.role+"] "+(w.length?w.join(", "):"nothing"));}}
   const torsos=P.filter(p=>p.role==='torso');if(!torsos.length){return {ok:false,notes:["no piece is named as the torso"]};}
   /* the same part of the body twice (a second torso, an arm with another hand): the plainest name is the one the figure is read from */
   const X=[1,0,0];
