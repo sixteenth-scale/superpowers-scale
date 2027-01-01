@@ -10426,12 +10426,16 @@ function spcAssemble(pieces){
     root.t=[0,0,0];
     const R=wbox(root),cx=(R[0]+R[3])/2,cy=(R[1]+R[4])/2,W=R[3]-R[0];
     for(const q of P)if(q.role==="head")lay(q,cx,cy,R[5]+0.88*H(q));
-    for(const q of P)if(q.role==="arm"){const sd=sgn(q)||1;lay(q,cx+sd*(W/2+Wd(q)*0.40),cy,R[5]-0.06*H(q));q.side=sd;}
-    const tb={};
-    for(const q of P)if(q.role==="thigh"){const sd=sgn(q)||1;lay(q,cx+sd*W*0.26,cy,R[2]+0.30*H(q));q.side=sd;tb[sd]=q.bb[2]+q.t[2];}
+    /* Joints overlap by a few millimetres, not by a third of a limb. Overlapping a thigh 10.6 mm up into
+       the trunk put the tunic's red over the top third of both of Robin's thighs. The shoulder also sits
+       well below the top of a torso, because the neck is part of that piece. */
+    const TH=R[5]-R[2];
+    for(const q of P)if(q.role==="arm"){const sd=sgn(q)||1;lay(q,cx+sd*(W/2+Wd(q)*0.40),cy,R[5]-0.15*TH);q.side=sd;}
+    const tb={},hipTop=q=>R[2]+Math.min(4.0,0.12*H(q));
+    for(const q of P)if(q.role==="thigh"){const sd=sgn(q)||1;lay(q,cx+sd*W*0.26,cy,hipTop(q));q.side=sd;tb[sd]=q.bb[2]+q.t[2];}
     for(const q of P)if(q.role==="calf"){const sd=sgn(q)||1;
-      lay(q,cx+sd*W*0.26,cy,(tb[sd]!==undefined?tb[sd]:R[2]-0.7*(R[5]-R[2]))+0.22*H(q));q.side=sd;}
-    for(const q of P)if(q.role==="leg"){const sd=sgn(q)||1;lay(q,cx+sd*W*0.26,cy,R[2]+0.30*H(q));q.side=sd;}
+      lay(q,cx+sd*W*0.26,cy,(tb[sd]!==undefined?tb[sd]:R[2]-0.7*TH)+Math.min(3.5,0.12*H(q)));q.side=sd;}
+    for(const q of P)if(q.role==="leg"){const sd=sgn(q)||1;lay(q,cx+sd*W*0.26,cy,hipTop(q));q.side=sd;}
     let alt=1;for(const q of P)if(q.role==="pin"){const sd=alt;alt=-alt;
       lay(q,cx+sd*W*0.26,cy,(tb[sd]!==undefined?tb[sd]:R[2])+H(q)/2);}
   };
