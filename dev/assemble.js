@@ -11,7 +11,9 @@
 function spcAssemble(pieces){
   const notes=[],N=pieces.length;
   const det3=M=>M[0]*(M[5]*M[10]-M[9]*M[6])-M[4]*(M[1]*M[10]-M[9]*M[2])+M[8]*(M[1]*M[6]-M[5]*M[2]);
-  const roleOf=n=>/pin\b|coupon|\bpeg\b/i.test(n)?'pin':/head/i.test(n)&&!/hand/i.test(n)?'head':/torso|chest|body/i.test(n)&&!/fitted to|for torso/i.test(n)?'torso':/\barm|forearm/i.test(n)&&!/for arm/i.test(n)?'arm':/upper leg|thigh/i.test(n)?'thigh':/lower leg|calf|shin/i.test(n)?'calf':/\bleg/i.test(n)?'leg':'extra';
+  /* underscores are word characters, so \barm never matched _arm_ and \bleg never matched _leg_: every arm and every
+     rigid leg on a part-out named the standard way fell through to 'extra' and was never treated as a limb. */
+  const roleOf=n0=>{const n=String(n0).replace(/[_\-]+/g,' ');return /pin\b|coupon|\bpeg\b/i.test(n)?'pin':/head/i.test(n)&&!/hand/i.test(n)?'head':/torso|chest|body/i.test(n)&&!/fitted to|for torso/i.test(n)?'torso':/\barm|forearm/i.test(n)&&!/for arm/i.test(n)?'arm':/upper leg|thigh/i.test(n)?'thigh':/lower leg|calf|shin/i.test(n)?'calf':/\bleg/i.test(n)?'leg':'extra';};
   /* each piece in the figure's frame, not yet slid into place */
   const P=pieces.map((p,i)=>{const d=det3(p.M),s=Math.cbrt(Math.abs(d))||1,mx=d<0?-1:1,n=p.v.length/3,v=new Float32Array(p.v.length);
     for(let k=0;k<n;k++){v[k*3]=mx*s*p.v[k*3];v[k*3+1]=s*p.v[k*3+1];v[k*3+2]=s*p.v[k*3+2];}
@@ -80,6 +82,7 @@ function spcAssemble(pieces){
   for(const q of torsos){if(q===root)continue;q.t=[0,0,0];variantOf[q.i]=root.i; /* both are centered on their own middle, and are the same shape but for a detail */
     const d=Math.max(...[0,1,2].map(j=>Math.abs((q.bb[3+j]-q.bb[j])-(root.bb[3+j]-root.bb[j]))));if(d>1.5){q.t=null;variantOf[q.i]=-1;notes.push(q.name+": a second torso of another size, left out");}}
   const rb=getX(root).filter(c=>!c.peg),rp=getX(root).filter(c=>c.peg);
+  notes.push(root.name+" (the body): "+(getX(root).length?getX(root).map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder across the body at all"));
   const place=(p,par,cp,ch,along)=>{ /* slide p so its connector cp sits on par's ch; along = where p's connector ends up along the axis */
     const a=cp.ax,d=[ch.c[0]+par.t[0]-cp.c[0],ch.c[1]+par.t[1]-cp.c[1],ch.c[2]+par.t[2]-cp.c[2]],k=d[0]*a[0]+d[1]*a[1]+d[2]*a[2];
     p.t=[d[0]-k*a[0]+along*a[0],d[1]-k*a[1]+along*a[1],d[2]-k*a[2]+along*a[2]];};
@@ -92,7 +95,7 @@ function spcAssemble(pieces){
 
   /* arms and legs: the peg on the limb, across the body */
   for(const p of P){if(p.t||!/arm|thigh|leg/.test(p.role))continue;
-    const pegs=getX(p).filter(c=>c.peg&&c.r>=1.5).sort((a,b)=>b.area-a.area);if(!pegs.length){notes.push(p.name+": no peg found");continue;}
+    const pegs=getX(p).filter(c=>c.peg&&c.r>=1.5).sort((a,b)=>b.area-a.area);if(!pegs.length){const all=getX(p);if(typeof window!=="undefined"&&window._spcAsmWide){const w=[];for(const[nm,a]of[["X",[1,0,0]],["Y",[0,1,0]],["Z",[0,0,1]]])for(const c of cylinders(p,a,0.6,6.0))w.push(`${nm} ${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)} area${Math.round(c.area)}`);notes.push(p.name+" WIDE: "+(w.length?w.join(", "):"nothing on any axis 0.6-6.0"));}notes.push(p.name+": no peg found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder along the hip axis at all")+")");continue;}
     /* the limb's own peg is at its top */
     const peg=pegs.filter(c=>c.mid[2]>p.bb[2]+0.55*(p.bb[5]-p.bb[2]))[0]||pegs[0],dir=pegDir(p,peg);
     let bores=rb.filter(b=>fit(peg,b));if(!bores.length){notes.push(p.name+": no bore of its peg's size in the torso (peg r "+peg.r.toFixed(2)+")");continue;}
@@ -110,7 +113,7 @@ function spcAssemble(pieces){
     if(tw){p.t=[-tw.t[0],tw.t[1],tw.t[2]];notes.push(p.name+": placed as the mirror of "+tw.name);}}
   /* lower legs: the knee pin's hole in the tongue on the pin's hole in the thigh's fork */
   for(const p of P){if(p.t||p.role!=='calf')continue;
-    const hs=getX(p).filter(c=>!c.peg&&c.r<1.9).sort((a,b)=>b.mid[2]-a.mid[2]);if(!hs.length){notes.push(p.name+": no knee pin hole found");continue;}
+    const hs=getX(p).filter(c=>!c.peg&&c.r<1.9).sort((a,b)=>b.mid[2]-a.mid[2]);if(!hs.length){const all=getX(p);notes.push(p.name+": no knee pin hole found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder across the knee at all")+")");continue;}
     const h=hs[0];let best=null;
     for(const th of P){if(th.role!=='thigh'||!th.t||variantOf[th.i]>=0)continue;
       const ks=getX(th).filter(c=>!c.peg&&c.r<1.9&&Math.abs(c.r-h.r)<0.45).sort((a,b)=>a.mid[2]-b.mid[2]);if(!ks.length)continue;
