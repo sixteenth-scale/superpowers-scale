@@ -82,6 +82,12 @@ function spcAssemble(pieces){
      reads along z, which is exactly how that glove prints ("peg up, fist down"), while both shoulders and
      both hips read as nothing at all. A peg always stands square to the flat face it grows out of, so the
      normals of a piece's big flat faces are where to look, whatever way the piece was turned. */
+  /* Which way to look for a connector. The header above assumes every piece sits in the figure's own
+     orientation, so one search along x found every hip and shoulder. It does not hold: a part-out exports
+     each piece turned for printing, and the proof is in this very file -- the left glove's 4.0 wrist peg
+     reads along z, which is exactly how that glove prints ("peg up, fist down"), while both shoulders and
+     both hips read as nothing at all. A peg always stands square to the flat face it grows out of, so the
+     normals of a piece's big flat faces are where to look, whatever way the piece was turned. */
   function axisCands(p){
     const M=new Map();
     for(let t=0;t<p.nf;t++){let nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2];
@@ -94,6 +100,39 @@ function spcAssemble(pieces){
   const torsos=P.filter(p=>p.role==='torso');if(!torsos.length){return {ok:false,notes:["no piece is named as the torso"]};}
   /* the same part of the body twice (a second torso, an arm with another hand): the plainest name is the one the figure is read from */
   const X=[1,0,0];
+  /* A peg found by the face it grows from. cylinders() misses some real ones: on Big Bear's arms it returns
+     nothing along x at any radius, yet the arm's biggest flat face (203.6 mm2, normal [-1,0,0]) has the
+     documented 5.0 x 4.5 shoulder peg standing on it -- measured off the mesh at radius 2.50, height 4.50.
+     A mating face is the largest flat thing on a limb and its peg is square to it, so take the face, take
+     what stands proud of it, and measure that directly. */
+  function faceCyl(p){
+    const B=new Map();
+    for(let t=0;t<p.nf;t++){const nx=p.nr[t*3],ny=p.nr[t*3+1],nz=p.nr[t*3+2],a=p.ar[t];
+      const d=nx*p.c[t*3]+ny*p.c[t*3+1]+nz*p.c[t*3+2];
+      const k=((nx*25|0)*250000)+((ny*25|0)*2500)+((nz*25|0)*50)+((d*2)|0),e=B.get(k);
+      if(e){e[0]+=a;e[1]+=a*nx;e[2]+=a*ny;e[3]+=a*nz;e[4]+=a*d;}else B.set(k,[a,a*nx,a*ny,a*nz,a*d]);}
+    const out=[],nv=p.v.length/3;
+    for(const e of [...B.values()].sort((u,v)=>v[0]-u[0]).slice(0,3)){
+      if(e[0]<25)continue; /* a mating face, not a facet */
+      let ax=e[1]/e[0],ay=e[2]/e[0],az=e[3]/e[0];const L=Math.hypot(ax,ay,az)||1;ax/=L;ay/=L;az/=L;
+      const d=e[4]/e[0],pts=[];
+      for(let k=0;k<nv;k++){const x=p.v[k*3],y=p.v[k*3+1],z=p.v[k*3+2],tt=x*ax+y*ay+z*az;
+        if(tt-d>0.35&&tt-d<9)pts.push([x,y,z,tt]);}
+      if(pts.length<24||pts.length>6000)continue;
+      let cx=0,cy=0,cz=0;for(const q of pts){cx+=q[0];cy+=q[1];cz+=q[2];}
+      cx/=pts.length;cy/=pts.length;cz/=pts.length;
+      const rr=[];let hi=-Infinity;
+      for(const q of pts){const tc=(q[0]-cx)*ax+(q[1]-cy)*ay+(q[2]-cz)*az;
+        rr.push(Math.hypot(q[0]-cx-tc*ax,q[1]-cy-tc*ay,q[2]-cz-tc*az));if(q[3]>hi)hi=q[3];}
+      rr.sort((u,v)=>u-v);
+      const med=rr[rr.length>>1],p90=rr[Math.min(rr.length-1,Math.floor(rr.length*0.9))];
+      if(!(med>=1.4&&med<=3.6))continue;
+      if(p90>med*1.35+0.25)continue; /* a round peg, not a lump: the far points sit on the same radius */
+      const t0=d,t1=hi;if(t1-t0<1.8)continue;
+      const cp=cx*ax+cy*ay+cz*az;
+      out.push({peg:true,ax:[ax,ay,az],c:[cx-cp*ax,cy-cp*ay,cz-cp*az],r:med,t0:Math.min(t0,t1),t1:Math.max(t0,t1),
+                area:2*Math.PI*med*Math.abs(t1-t0),mid:[cx-cp*ax+ax*(t0+t1)/2,cy-cp*ay+ay*(t0+t1)/2,cz-cp*az+az*(t0+t1)/2]});}
+    return out;}
   const cylX=new Map(),getX=p=>{if(!cylX.has(p)){
     const run=ax=>{let c=cylinders(p,ax,1.0,3.2);if(!c.some(q=>q.peg&&q.r>=1.5)&&p.nf<40000){c=c.concat(cylinders(p,ax,1.0,3.2,null,true));p.coarse=true;}return c;};
     const best=q=>q.filter(z=>z.peg&&z.r>=1.5).reduce((m,z)=>Math.max(m,z.area),0);
@@ -102,6 +141,7 @@ function spcAssemble(pieces){
     let c=run(X);const tried=[X];
     if(!best(c))for(const a of axisCands(p).concat([[0,1,0],[0,0,1]])){
       if(tried.some(t=>sameAx(t,a)))continue;tried.push(a);c=c.concat(run(a));}
+    c=c.concat(faceCyl(p)); /* always, not only when nothing else was found: the left arm DID yield a peg, a spurious r1.60, which hid the real r2.50 standing on its shoulder face */
     cylX.set(p,c);}return cylX.get(p);};
   const root=torsos.slice().sort((a,b)=>a.name.length-b.name.length||a.i-b.i)[0];root.t=[0,0,0];
   const variantOf=new Array(N).fill(-1);
@@ -159,8 +199,18 @@ function spcAssemble(pieces){
    for(const p of P){if(p.t||p.role!=='calf')continue;const sp=sideOf(p.name);if(!sp)continue;
      const rl=P.find(q=>q.t&&q.role==='leg'&&sideOf(q.name)===sp);if(!rl)continue;
      const a=botC(p),b=botC(rl);if(!a||!b)continue;
+     /* Check the two really do share a boot before trusting it. On Big Bear they are the same geometry --
+        the bottom 2, 5, 10 and 15 mm hold 4080, 6995, 11293 and 13633 vertices on both, to the same extents
+        -- which makes this placement exact rather than approximate. Where the boots differ, say so. */
+     const box=q=>{const n=q.v.length/3;let lo=Infinity;for(let k=0;k<n;k++)if(q.v[k*3+2]<lo)lo=q.v[k*3+2];
+       const e=[Infinity,Infinity,-Infinity,-Infinity];let m=0;
+       for(let k=0;k<n;k++){const z=q.v[k*3+2];if(z>lo+5)continue;m++;
+         const x=q.v[k*3],y=q.v[k*3+1];if(x<e[0])e[0]=x;if(y<e[1])e[1]=y;if(x>e[2])e[2]=x;if(y>e[3])e[3]=y;}
+       return [e[2]-e[0],e[3]-e[1],m];};
+     const ba=box(p),bb=box(rl),same=Math.abs(ba[0]-bb[0])<0.05&&Math.abs(ba[1]-bb[1])<0.05&&ba[2]===bb[2];
      p.t=[b[0]+rl.t[0]-a[0],b[1]+rl.t[1]-a[1],b[2]+rl.t[2]-a[2]];p.side=rl.side;
-     notes.push(p.name+": no knee hole found, stood on the boot of "+rl.name);}}
+     notes.push(p.name+": no knee hole found, stood on the boot of "+rl.name+
+       (same?" (the same boot, so the placement is exact)":" (their boots differ, so this is approximate)"));}}
   /* lower legs: the knee pin's hole in the tongue on the pin's hole in the thigh's fork */
   for(const p of P){if(p.t||p.role!=='calf')continue;
     const hs=getX(p).filter(c=>!c.peg&&c.r<1.9).sort((a,b)=>b.mid[2]-a.mid[2]);if(!hs.length){const all=getX(p);notes.push(p.name+": no knee pin hole found ("+(all.length?"found only "+all.map(c=>`${c.peg?"peg":"bore"} r${c.r.toFixed(2)} len${(c.t1-c.t0).toFixed(1)}`).join(", "):"no cylinder across the knee at all")+")");continue;}
