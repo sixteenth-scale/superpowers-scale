@@ -11731,6 +11731,14 @@ async function run(){S.patterned=false;
     "colored from wherever it sits on the plate. Mark the whole figure with the figure tag, or drop it into box 2, "+
     "and run again.":"";
   try{banOffPieces();}catch(e){console.warn(e);}
+  /* One last sweep for flecks. dropIslands runs at 2 mm² in the middle of the pipeline, and most of the
+     fragmenting happens after it: counting color islands after every step, the head's hair-over-skin test
+     adds 1734, edge snapping 994, the area vote itself 703 and the boot copy 416, against 611 taken out
+     here. Robin finished with about 450 islands on a thigh whose sculpt has 22 real areas, and that is
+     what makes a limb look mottled rather than painted. A patch this small is never a detail somebody
+     drew: the smallest real one on him, the mask and the emblem, are far bigger. */
+  if(!window._spcNoIslands2)try{const k=dropIslands(active,+(window._spcIsland2||10));
+    (window._spcDbg=window._spcDbg||{}).islands2=k;}catch(e){console.warn(e);}
   const nUns=findUnsure();try{renderUnsure();}catch(e){console.warn(e);}
   logS(`Done — ${S.regions.length} regions on ${new Set(S.regions.map(r=>r.fil)).size} filaments.`+noFig+
     (nUns?`\n${nUns} area${nUns>1?"s":""} no reference could see took the color around them`+
