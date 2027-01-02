@@ -11870,8 +11870,12 @@ function quiltPanels(active,regM,hid){
      for(let t=0;t<n;t++){const l=S.label[o+t];if(quilt.has(l))ar.set(l,(ar.get(l)||0)+S.area[o+t]);}
      /* colors, not paints: two greens (a suit and its shaded side) are one color. Paints within 30 degrees of hue are one family */
      const fam=[];for(const [x,v] of ar){const c=C.lab(...S.regions[x].rgb),h=Math.atan2(c[2],c[1])*180/Math.PI;let f=fam.find(q=>{let d=Math.abs(q.h-h);if(d>180)d=360-d;return d<30;});if(f)f.a+=v;else fam.push({h,a:v});}
-     let k=0;for(const f of fam)if(f.a>=60)k++;if(k>=3)lim++;}
-   /* one limb with three colors is a glove, a sleeve and a band. A patchwork costume shows on two pieces at least */
+     let k=0;for(const f of fam)if(f.a>=60)k++;if(k>=4)lim++;}
+   /* one limb with three colors is a glove, a sleeve and a band. A patchwork costume shows on two pieces at least.
+      Three colors on a limb is an ordinary costume, not patchwork: Robin's arm is a green sleeve, a black
+      undersuit and red trim, and on that count he came out patterned on 5 pieces. That skipped the one-color-
+      per-sculpted-area vote -- the pass that painted Captain Boomerang cleanly -- and handed him to the quilt
+      rules, which deal each piece's panels out and gave him a camouflage. Patchwork means four or more. */
    S.patterned=lim>=2;rep.push(`patterned: ${S.patterned} (${lim} pieces with 3+ costume colors)`);}
   /* the quilt rule is for a patchwork costume only. On any other figure it would deal each piece's panels out evenly among
      the costume colors — a plain green leg in thirds of green, purple and hair color — and leave later steps to undo it */
