@@ -632,7 +632,7 @@ async function run(){S.patterned=false;
   /* the photos say what each visible face really looks like */
   var photo=null;
   if(S.images.length&&!window._spcNoGuide){logS("Reading your photos…");await tick();
-    try{photo=await photoGuide(S.images,fig,active,regM,hid,L);}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}}
+    try{photo=await photoGuide(S.images,fig,active,regM,hid,L);S.photoObj=photo;}catch(e){console.warn(e);window._spcDbgErr=String(e&&e.stack||e);}}
   /* final colors: follow the photos (Meshy where no photo can see), with color edges on the sculpt's ridges and creases */
   logS("Putting color edges on the sculpted ridges…");await tick();
   await solveLabels(active,hid,photo,L);
@@ -1270,6 +1270,7 @@ async function run(){S.patterned=false;
   const noFig=S.noFig?"\nNo one-piece figure was marked, so the pieces could not be placed on the body: each was "+
     "colored from wherever it sits on the plate. Mark the whole figure with the figure tag, or drop it into box 2, "+
     "and run again.":"";
+  try{banOffPieces();}catch(e){console.warn(e);}
   const nUns=findUnsure();try{renderUnsure();}catch(e){console.warn(e);}
   logS(`Done — ${S.regions.length} regions on ${new Set(S.regions.map(r=>r.fil)).size} filaments.`+noFig+
     (nUns?`\n${nUns} area${nUns>1?"s":""} no reference could see took the color around them`+
@@ -4406,7 +4407,22 @@ async function photoGuide(files,fig,active,regM,hid,Lraw){
             const dd=Math.hypot(ph.L[jj*3]-c[0],ph.L[jj*3+1]-c[1],ph.L[jj*3+2]-c[2]);if(dd<m)m=dd;}
           dist[i*R0+L]=0.5*m+0.5*c0;}}
       await tick();}
-  return {dist,w,R:R0,sure};
+  /* Where each color sits up and down the reference, in ten bands from the top of the figure to the
+     bottom. This is the one thing art tells you reliably: it needs no registration against the sculpt,
+     only the figure's outline, so it survives generated images and a comic panel alike. Robin's skin is
+     his face and sits in the top fifth of every view; the projection, by contrast, reads the backdrop in
+     the gap between his legs with full confidence and calls it skin. */
+  const NB=10,band=new Float32Array(R0*NB);
+  for(let pI=0;pI<photos.length;pI++){const ph=photos[pI],cal=calib[pI];if(!cal)continue;
+    const bx0=ph.box[0],by0=ph.box[1],bx1=ph.box[2],by1=ph.box[3],HH=Math.max(1,by1-by0);
+    for(let y=by0;y<=by1;y+=2)for(let x=bx0;x<=bx1;x+=2){const j=y*ph.W+x;
+      if(!ph.fg[j]||ph.dt[j]<6)continue; /* the rim is the figure blended into the backdrop */
+      let bL=-1,bd=1e9;
+      for(let L=0;L<R0;L++){const c=cal[L];
+        const d=Math.hypot(ph.L[j*3]-c[0],ph.L[j*3+1]-c[1],ph.L[j*3+2]-c[2]);if(d<bd){bd=d;bL=L;}}
+      if(bL<0||bd>18)continue;
+      band[bL*NB+Math.min(NB-1,Math.floor((y-by0)/HH*NB))]++;}}
+  return {dist,w,R:R0,sure,band,NB};
 }
 /* ---------- final colors ----------
    Each visible face picks a region. It pays for disagreeing with the photo (heavily) and with Meshy
@@ -4800,6 +4816,57 @@ function matchFilaments(slots){
    skin. Measured, they carry a mean weight of 0.041-0.047, against 0.175-0.652 for every area whose color
    is really there -- an order of magnitude apart, so they are easy to name. Their color is a guess from
    what surrounds them, which is the right guess to make, and the wrong thing to make silently. */
+  /* A color with no confident footing on a piece does not belong on that piece. Robin's skin is his face:
+     it holds a third of his head at full weight and has no confident presence anywhere on a leg, yet it
+     was painting the inside of both of them, because what those faces read is the backdrop in the gap
+     between his legs and a shaded gray backdrop sits very close to skin. Banned colors are lifted and the
+     gap closed by a vote of the neighbours, in waves, so one wrongly-colored face cannot carry its
+     mistake across the piece the way a nearest-face fill did. */
+  function banOffPieces(){const photo=S.photoObj,hid=S.hid,active=[...(S.on||[])];
+  if(photo&&!S.colored&&!window._spcNoBan&&photo.band){let lifted=0;
+    /* how high up the assembled figure each piece sits, to compare against those bands */
+    const pz={};let figZ=[Infinity,-Infinity];
+    for(const pi of active){const p=S.parts[pi],v=p.m.v,M=p.M;
+      let lo=Infinity,hi=-Infinity;
+      for(let i=0;i<v.length;i+=3){const z=M?M[2]*v[i]+M[6]*v[i+1]+M[10]*v[i+2]+M[14]:v[i+2];
+        if(z<lo)lo=z;if(z>hi)hi=z;}
+      pz[pi]=[lo,hi];if(lo<figZ[0])figZ[0]=lo;if(hi>figZ[1])figZ[1]=hi;}
+    const figH=Math.max(1e-6,figZ[1]-figZ[0]);
+    for(const pi of active){const p=S.parts[pi],o=S.offs[pi],n=p.m.f.length/3,nb=S.nb[pi];
+      const here=new Set();
+      for(let t=0;t<n;t++){const i=o+t,L=S.label[i];if(L<0||hid[i])continue;here.add(L);}
+      if(here.size<2||!photo.band)continue;
+      const NB=photo.NB,B=photo.band,zr=pz[pi];if(!zr)continue;
+      const b0=Math.max(0,Math.floor((figZ[1]-zr[1])/figH*NB)-1),
+            b1=Math.min(NB-1,Math.ceil((figZ[1]-zr[0])/figH*NB));
+      const ban=new Set();
+      for(const L of here){let tot=0,hereA=0;
+        for(let b=0;b<NB;b++){tot+=B[L*NB+b];if(b>=b0&&b<=b1)hereA+=B[L*NB+b];}
+        if(tot>200&&hereA<0.03*tot)ban.add(L);}
+      /* Skin gets a looser bar than other colors, because it is the one paint whose place on a figure is
+         anatomy rather than costume, and the one the backdrop imitates: a shaded gray field sits very
+         close to it. Still asked of the art and not assumed, so a bare-armed figure whose art shows skin
+         down the arm keeps it, while Robin, whose skin is his face alone, loses it off every leg. */
+      if(!/head|face|cowl|mask/i.test(S.parts[pi].disp||S.parts[pi].name))
+        for(const L of here){const r=S.regions[L];if(!r||ban.has(L))continue;const lb=C.lab(...r.rgb);
+          if(!(lb[0]>45&&lb[0]<82&&lb[1]>6&&lb[1]<24&&lb[2]>10&&lb[2]<32))continue;
+          let tot=0,hereA=0;for(let b=0;b<NB;b++){tot+=B[L*NB+b];if(b>=b0&&b<=b1)hereA+=B[L*NB+b];}
+          if(tot>200&&hereA<0.10*tot)ban.add(L);}
+      if(!ban.size||ban.size>=here.size)continue;
+      const done=new Uint8Array(n);let any=0;
+      for(let t=0;t<n;t++){const L=S.label[o+t];if(L<0||!ban.has(L))done[t]=1;else any++;}
+      if(!any)continue;
+      for(let w=0;w<240;w++){const pend=[];
+        for(let t=0;t<n;t++){if(done[t])continue;
+          const cnt=new Map();let bL=-1,bn=0;
+          for(let e=0;e<3;e++){const u=nb[t*3+e];if(u<0||!done[u])continue;
+            const L=S.label[o+u];if(L<0)continue;
+            const c=(cnt.get(L)||0)+1;cnt.set(L,c);if(c>bn){bn=c;bL=L;}}
+          if(bL>=0)pend.push(t,bL);}
+        if(!pend.length)break;
+        for(let k=0;k<pend.length;k+=2){done[pend[k]]=1;S.label[o+pend[k]]=pend[k+1];lifted++;}}}
+    (window._spcDbg=window._spcDbg||{}).banned=lifted;}
+}
 function findUnsure(){
   S.unsure=[];S.unsureOdd=0;
   if(!S.photoWt||!S.label||!S.area||!S.on)return 0;
