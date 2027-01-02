@@ -4012,7 +4012,17 @@ async function readPhoto(file){
   const fg=new Uint8Array(W*H),rows=new Int32Array(H),cols=new Int32Array(W);
   /* background is backdrop-colored AND joined to the photo's border: white paint inside the figure is figure */
   if(cut&&cut.fg){for(let j=0;j<W*H;j++)if(cut.fg[j]){fg[j]=1;rows[(j/W)|0]++;cols[j%W]++;}}
-  else {const near=j=>Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2])<=14,bgm=new Uint8Array(W*H),st=[];
+  else {const bgC=Math.hypot(bg[1],bg[2]);
+   /* A backdrop in shadow is still the backdrop. The gap between a standing figure's legs is backdrop, but
+      it is shaded, and on Robin it reads #c6c9c8 against a bright border -- further than 14, so the fill
+      stopped at his legs and the gap came out as figure. Every face pointing into it then sampled gray at
+      full confidence, which is where the skin down his inner legs came from, and the white after skin was
+      banned. Shade moves a neutral backdrop down in lightness and leaves it neutral, so let the fill pass
+      through a neutral pixel that is darker, and never through one that is lighter or has any color in it. */
+   const near=j=>{const dE=Math.hypot(L[j*3]-bg[0],L[j*3+1]-bg[1],L[j*3+2]-bg[2]);
+     if(dE<=14)return true;
+     return bgC<8&&Math.hypot(L[j*3+1],L[j*3+2])<7&&L[j*3]<=bg[0]+4&&L[j*3]>=bg[0]-40;};
+   const bgm=new Uint8Array(W*H),st=[];
    const push2=j=>{if(!bgm[j]&&near(j)){bgm[j]=1;st.push(j);}};
    for(let x=0;x<W;x++){push2(x);push2((H-1)*W+x);}for(let y=0;y<H;y++){push2(y*W);push2(y*W+W-1);}
    while(st.length){const j=st.pop(),x=j%W,y=(j/W)|0;if(x>0)push2(j-1);if(x<W-1)push2(j+1);if(y>0)push2(j-W);if(y<H-1)push2(j+W);}
